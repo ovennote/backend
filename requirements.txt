@@ -1,3 +1,5 @@
+# Python 3.11 기준 (백엔드 + data/ 파이프라인 공용)
+
 # --- Core ---
 Django>=5.2,<5.3                      # LTS 버전
 djangorestframework>=3.16,<3.17
@@ -14,10 +16,17 @@ Pillow>=11.0                          # ImageField (결과 사진, 프로필 사
 # --- 외부 API ---
 requests>=2.32                        # 기상청 단기예보, YouTube Data API
 anthropic>=0.50                       # LLM API — 쓰기로 한 쪽 하나만 남기세요
-# openai>=1.80
+openai>=1.40                          # data/ 파이프라인 (scripts/common/gms.py)
+
+# --- 데이터 파이프라인 (data/) ---
+pypdf>=4.2                            # NCS·교재 PDF 텍스트 추출
+chromadb>=0.5                         # RAG 벡터 DB
 
 # --- API 문서 ---
 drf-spectacular>=0.28                 # /api/docs Swagger로 API 명세를 자동 생성
+
+# --- 테스트 ---
+pytest>=8.0
 
 # --- 배포 (Lightsail) ---
 gunicorn>=23.0
