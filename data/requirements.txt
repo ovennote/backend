@@ -1,7 +1,0 @@
-# Python 3.11 기준
-requests>=2.31
-python-dotenv>=1.0
-pypdf>=4.2
-chromadb>=0.5
-openai>=1.40
-pytest>=8.0
