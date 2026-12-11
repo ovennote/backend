@@ -1,0 +1,5 @@
+.env
+raw/
+processed/chroma/
+__pycache__/
+*.pyc

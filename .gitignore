@@ -1,0 +1,79 @@
+# Ovenote backend (Django)
+
+### 환경변수 / 비밀키 ###
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.ppk
+
+### Python ###
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+.eggs/
+pip-log.txt
+
+# 가상환경
+venv/
+.venv/
+env/
+ENV/
+
+# 테스트 / 린트 캐시
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Jupyter
+.ipynb_checkpoints/
+
+### Django ###
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-shm
+*.sqlite3-wal
+local_settings.py
+# 사용자 업로드 이미지
+/media/
+# collectstatic 결과물
+/staticfiles/
+
+### 데이터 수집 ###
+# 수집 원본, 벡터 DB (processed/ 의 나머지 결과물은 커밋)
+/data/raw/
+/data/processed/chroma/
+
+### 로그 ###
+logs/
+*.log
+
+### OS ###
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+
+### 에디터 ###
+**/.vscode/*
+!**/.vscode/extensions.json
+.idea/
+*.iml
+*.sw[a-p]
+*~
+
+### Claude Code ###
+.claude/settings.local.json
+
+### 임시 파일 ###
+*.tmp
+*.bak

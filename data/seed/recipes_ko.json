@@ -1,0 +1,1245 @@
+[
+ {
+  "recipeId": 1,
+  "menuId": 1,
+  "title": "기본 마카롱",
+  "servings": "꼬끄 약 20쌍",
+  "ingredients": [
+   {
+    "name": "아몬드가루",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "슈가파우더",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "흰자",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 80,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "아몬드가루와 슈가파우더를 함께 2번 체친다",
+   "흰자에 설탕을 3번 나눠 넣으며 단단한 머랭을 만든다",
+   "가루를 넣고 반죽이 리본처럼 흐를 때까지 마카로나주한다",
+   "지름 3.5cm로 짜고 팬 바닥을 두드려 기포를 뺀다",
+   "표면이 손에 묻지 않을 때까지 건조한다",
+   "150℃에서 13~15분 굽고 완전히 식혀 필링을 채운다"
+  ],
+  "bake": {
+   "ovenTemp": 150,
+   "bakeMinutes": 14,
+   "restMinutes": 40,
+   "restType": "건조"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 2,
+  "menuId": 2,
+  "title": "기본 휘낭시에",
+  "servings": "10개",
+  "ingredients": [
+   {
+    "name": "버터",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "흰자",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 90,
+    "unit": "g"
+   },
+   {
+    "name": "아몬드가루",
+    "amount": 45,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 35,
+    "unit": "g"
+   },
+   {
+    "name": "꿀",
+    "amount": 10,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터를 갈색이 될 때까지 가열해 브라운버터를 만들고 체에 거른다",
+   "흰자에 설탕·꿀을 넣고 거품 내지 않고 풀어준다",
+   "아몬드가루·박력분을 체쳐 넣고 섞는다",
+   "40~50℃로 식힌 브라운버터를 나눠 넣어 유화한다",
+   "1시간 냉장 휴지 후 버터 바른 틀에 80% 채운다",
+   "200℃에서 11~13분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 200,
+   "bakeMinutes": 12,
+   "restMinutes": 60,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 3,
+  "menuId": 3,
+  "title": "기본 마들렌",
+  "servings": "12개",
+  "ingredients": [
+   {
+    "name": "달걀",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 90,
+    "unit": "g"
+   },
+   {
+    "name": "꿀",
+    "amount": 10,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹파우더",
+    "amount": 3,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "레몬제스트",
+    "amount": 1,
+    "unit": "개"
+   }
+  ],
+  "steps": [
+   "달걀에 설탕·꿀을 넣고 설탕이 녹을 정도로 섞는다",
+   "박력분·베이킹파우더를 체쳐 넣고 섞는다",
+   "녹인 버터(50℃)와 레몬제스트를 넣고 섞는다",
+   "랩을 씌워 1시간 이상 냉장 휴지한다",
+   "버터·밀가루 코팅한 틀에 짜 넣는다",
+   "190℃에서 10~11분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 190,
+   "bakeMinutes": 10,
+   "restMinutes": 60,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 4,
+  "menuId": 4,
+  "title": "기본 초코칩쿠키",
+  "servings": "12개",
+  "ingredients": [
+   {
+    "name": "버터",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "황설탕",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 30,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 160,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹소다",
+    "amount": 2,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 2,
+    "unit": "g"
+   },
+   {
+    "name": "초코칩",
+    "amount": 100,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "말랑한 버터에 설탕류를 넣고 섞는다",
+   "달걀을 나눠 넣어 섞는다",
+   "가루류를 체쳐 넣고 초코칩과 함께 섞는다",
+   "40g씩 나눠 30분 냉장한다",
+   "175℃에서 10~12분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 175,
+   "bakeMinutes": 11,
+   "restMinutes": 30,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 5,
+  "menuId": 5,
+  "title": "기본 브라우니",
+  "servings": "20cm 정사각 1판",
+  "ingredients": [
+   {
+    "name": "다크초콜릿",
+    "amount": 150,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 120,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "코코아파우더",
+    "amount": 15,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 1,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "초콜릿과 버터를 중탕으로 녹인다",
+   "설탕을 넣어 녹인 뒤 달걀을 넣고 1~2분 섞는다",
+   "가루류를 체쳐 넣고 섞는다",
+   "틀에 붓고 170℃에서 22~25분 굽는다",
+   "완전히 식힌 뒤 자른다"
+  ],
+  "bake": {
+   "ovenTemp": 170,
+   "bakeMinutes": 24,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 6,
+  "menuId": 6,
+  "title": "기본 스콘",
+  "servings": "6개",
+  "ingredients": [
+   {
+    "name": "박력분",
+    "amount": 250,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹파우더",
+    "amount": 10,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 40,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 2,
+    "unit": "g"
+   },
+   {
+    "name": "차가운 버터",
+    "amount": 70,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 30,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "가루류에 차가운 버터를 넣고 콩알 크기로 자르며 섞는다",
+   "우유와 달걀을 넣고 한 덩어리가 될 정도로만 뭉친다",
+   "접어 눌러 층을 만들고 2.5cm 두께로 편 뒤 30분 냉장한다",
+   "재단 후 윗면에 달걀물을 바른다",
+   "190℃에서 16~18분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 190,
+   "bakeMinutes": 17,
+   "restMinutes": 30,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 7,
+  "menuId": 7,
+  "title": "기본 시폰케이크",
+  "servings": "17cm 시폰틀 1개",
+  "ingredients": [
+   {
+    "name": "노른자",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "설탕(노른자용)",
+    "amount": 25,
+    "unit": "g"
+   },
+   {
+    "name": "식용유",
+    "amount": 40,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 75,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹파우더",
+    "amount": 2,
+    "unit": "g"
+   },
+   {
+    "name": "흰자",
+    "amount": 130,
+    "unit": "g"
+   },
+   {
+    "name": "설탕(머랭용)",
+    "amount": 60,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "노른자와 설탕을 섞고 식용유·물을 넣어 유화한다",
+   "가루류를 체쳐 넣고 매끈하게 섞는다",
+   "흰자에 설탕을 나눠 넣으며 단단한 머랭을 만든다",
+   "머랭을 3번 나눠 가볍게 섞는다",
+   "틀에 붓고 기포를 정리한다",
+   "170℃에서 30~35분 굽고 바로 뒤집어 완전히 식힌다"
+  ],
+  "bake": {
+   "ovenTemp": 170,
+   "bakeMinutes": 32,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 8,
+  "menuId": 8,
+  "title": "기본 제누와즈",
+  "servings": "18cm 원형 1개",
+  "ingredients": [
+   {
+    "name": "달걀",
+    "amount": 180,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 90,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 90,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 20,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 20,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "달걀과 설탕을 중탕해 40℃로 데운다",
+   "리본 자국이 남을 때까지 휘핑하고 저속으로 기포를 정리한다",
+   "박력분을 체쳐 넣고 주걱으로 크게 섞는다",
+   "50~60℃로 데운 버터·우유에 반죽 일부를 섞어 다시 넣는다",
+   "170℃에서 25~28분 굽고 바닥에 한 번 떨어뜨려 식힌다"
+  ],
+  "bake": {
+   "ovenTemp": 170,
+   "bakeMinutes": 27,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 9,
+  "menuId": 9,
+  "title": "기본 바스크 치즈케이크",
+  "servings": "15cm 원형 1개",
+  "ingredients": [
+   {
+    "name": "크림치즈",
+    "amount": 400,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 110,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 150,
+    "unit": "g"
+   },
+   {
+    "name": "생크림",
+    "amount": 200,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 10,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "실온 크림치즈에 설탕을 넣고 부드럽게 푼다",
+   "달걀을 나눠 넣고 섞는다",
+   "생크림과 박력분을 넣고 섞어 체에 거른다",
+   "종이를 구겨 깐 틀에 붓는다",
+   "230℃에서 25분, 윗면이 검게 될 때까지 굽는다",
+   "식힌 뒤 하룻밤 냉장한다"
+  ],
+  "bake": {
+   "ovenTemp": 230,
+   "bakeMinutes": 25,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 10,
+  "menuId": 10,
+  "title": "기본 파운드케이크",
+  "servings": "파운드틀 1개",
+  "ingredients": [
+   {
+    "name": "버터",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 100,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹파우더",
+    "amount": 2,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "실온 버터를 풀고 설탕을 넣어 뽀얗게 크림화한다",
+   "실온 달걀을 조금씩 넣으며 유화한다",
+   "가루류를 체쳐 넣고 섞는다",
+   "틀에 넣고 170℃에서 10분 뒤 가운데 칼집을 낸다",
+   "총 40분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 170,
+   "bakeMinutes": 40,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 11,
+  "menuId": 11,
+  "title": "기본 타르트",
+  "servings": "18cm 타르트지 1개",
+  "ingredients": [
+   {
+    "name": "버터",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "슈가파우더",
+    "amount": 40,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 1,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 20,
+    "unit": "g"
+   },
+   {
+    "name": "아몬드가루",
+    "amount": 15,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 110,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터에 슈가파우더·소금을 섞는다",
+   "달걀을 넣어 섞고 가루류를 넣어 한 덩어리로 만든다",
+   "납작하게 해 1시간 냉장한다",
+   "3mm로 밀어 틀에 깔고 30분 냉장한다",
+   "피케 후 누름돌을 올려 170℃에서 15분, 돌을 빼고 8분 더 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 170,
+   "bakeMinutes": 23,
+   "restMinutes": 90,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 12,
+  "menuId": 12,
+  "title": "기본 까눌레",
+  "servings": "미니 까눌레 12개",
+  "ingredients": [
+   {
+    "name": "우유",
+    "amount": 250,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 13,
+    "unit": "g"
+   },
+   {
+    "name": "바닐라빈",
+    "amount": 0.5,
+    "unit": "개"
+   },
+   {
+    "name": "설탕",
+    "amount": 125,
+    "unit": "g"
+   },
+   {
+    "name": "노른자",
+    "amount": 30,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 25,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "럼",
+    "amount": 15,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "우유·버터·바닐라를 80℃로 데운다",
+   "설탕·달걀·노른자를 거품 나지 않게 섞고 박력분을 넣는다",
+   "데운 우유를 조금씩 넣고 식으면 럼을 넣는다",
+   "체에 걸러 24~48시간 냉장 휴지한다",
+   "밀랍·버터 코팅한 틀에 채운다",
+   "230℃에서 15분 후 190℃로 내려 35~45분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 230,
+   "bakeMinutes": 55,
+   "restMinutes": 1440,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 13,
+  "menuId": 13,
+  "title": "기본 머핀",
+  "servings": "6개",
+  "ingredients": [
+   {
+    "name": "버터",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 150,
+    "unit": "g"
+   },
+   {
+    "name": "베이킹파우더",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "블루베리",
+    "amount": 80,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터와 설탕을 크림화한다",
+   "달걀을 넣어 섞는다",
+   "가루류와 우유를 번갈아 넣으며 가볍게 섞는다",
+   "밀가루 묻힌 블루베리를 넣는다",
+   "틀의 80%를 채워 180℃에서 20~23분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 180,
+   "bakeMinutes": 22,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 14,
+  "menuId": 14,
+  "title": "기본 롤케이크",
+  "servings": "28cm 시트 1장",
+  "ingredients": [
+   {
+    "name": "달걀",
+    "amount": 200,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 20,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 10,
+    "unit": "g"
+   },
+   {
+    "name": "생크림(필링)",
+    "amount": 200,
+    "unit": "g"
+   },
+   {
+    "name": "설탕(필링)",
+    "amount": 16,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "달걀과 설탕을 중탕해 휘핑한다",
+   "박력분을 넣고 섞은 뒤 데운 우유·버터를 넣는다",
+   "종이 깐 팬에 펴서 190℃에서 10~12분 굽는다",
+   "종이를 덮어 식힌다",
+   "생크림을 단단하게 휘핑해 바르고 만다",
+   "30분 냉장 후 자른다"
+  ],
+  "bake": {
+   "ovenTemp": 190,
+   "bakeMinutes": 11,
+   "restMinutes": 30,
+   "restType": "냉장"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 15,
+  "menuId": 15,
+  "title": "기본 슈",
+  "servings": "15개",
+  "ingredients": [
+   {
+    "name": "물",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 1,
+    "unit": "g"
+   },
+   {
+    "name": "중력분",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 110,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "물·우유·버터·소금을 끓인다",
+   "불을 끄고 밀가루를 넣어 섞은 뒤 다시 불에 올려 바닥에 막이 생길 때까지 볶는다",
+   "한 김 식혀 달걀을 나눠 넣으며 농도를 맞춘다",
+   "지름 4cm로 짜고 분무한다",
+   "200℃에서 15분, 180℃로 내려 15분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 200,
+   "bakeMinutes": 30,
+   "restMinutes": null,
+   "restType": null
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 16,
+  "menuId": 16,
+  "title": "기본 식빵",
+  "servings": "1근 틀 1개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 300,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 18,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 4,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 200,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 18,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터를 뺀 재료를 섞어 한 덩어리로 만든다",
+   "버터를 넣고 얇은 막이 생길 때까지 반죽한다(반죽 온도 27℃)",
+   "1차 발효 2배(약 60분)",
+   "3분할해 둥글리고 15분 휴지한다",
+   "밀어 말아 틀에 넣고 틀 높이까지 2차 발효(약 40분)",
+   "180℃에서 28~30분 굽고 바로 틀에서 뺀다"
+  ],
+  "bake": {
+   "ovenTemp": 180,
+   "bakeMinutes": 30,
+   "restMinutes": 115,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 17,
+  "menuId": 17,
+  "title": "기본 소금빵",
+  "servings": "8개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 250,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 15,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 4,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 4,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 105,
+    "unit": "g"
+   },
+   {
+    "name": "버터(반죽)",
+    "amount": 15,
+    "unit": "g"
+   },
+   {
+    "name": "가염버터(충전)",
+    "amount": 80,
+    "unit": "g"
+   },
+   {
+    "name": "펄솔트",
+    "amount": 2,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터를 뺀 재료를 섞고 버터를 넣어 매끈하게 반죽한다",
+   "1차 발효 50분",
+   "8분할해 물방울 모양으로 만들어 15분 휴지한다",
+   "길게 밀어 넓은 쪽에 버터 10g을 올리고 만다",
+   "끝을 아래로 두고 2차 발효 35~40분",
+   "펄솔트를 뿌려 210℃에서 12~14분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 210,
+   "bakeMinutes": 13,
+   "restMinutes": 100,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 18,
+  "menuId": 18,
+  "title": "기본 베이글",
+  "servings": "5개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 300,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 10,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 3,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 165,
+    "unit": "g"
+   },
+   {
+    "name": "꿀(데치기용)",
+    "amount": 20,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "모든 재료를 섞어 단단하게 반죽한다",
+   "5분할 후 20분 휴지한다",
+   "막대 모양으로 밀어 링을 만들고 이음새를 붙인다",
+   "2차 발효 30분",
+   "꿀물에 앞뒤 30초씩 데친다",
+   "210℃에서 16~18분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 210,
+   "bakeMinutes": 17,
+   "restMinutes": 50,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 19,
+  "menuId": 19,
+  "title": "기본 크루아상",
+  "servings": "8개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 200,
+    "unit": "g"
+   },
+   {
+    "name": "박력분",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 30,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 75,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 60,
+    "unit": "g"
+   },
+   {
+    "name": "버터(반죽)",
+    "amount": 20,
+    "unit": "g"
+   },
+   {
+    "name": "버터(충전)",
+    "amount": 140,
+    "unit": "g"
+   },
+   {
+    "name": "달걀물",
+    "amount": 1,
+    "unit": "개"
+   }
+  ],
+  "steps": [
+   "반죽 재료를 섞어 매끈하게 만들고 냉장 휴지 1시간",
+   "충전 버터를 15cm 정사각으로 편다",
+   "반죽으로 버터를 감싸고 3절 접기 3회(사이마다 30분 냉장)",
+   "4mm로 밀어 삼각형으로 자르고 만다",
+   "26℃ 이하에서 2차 발효 90분",
+   "달걀물을 발라 200℃에서 15~17분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 200,
+   "bakeMinutes": 16,
+   "restMinutes": 180,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 20,
+  "menuId": 20,
+  "title": "기본 모닝빵",
+  "servings": "12개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 300,
+    "unit": "g"
+   },
+   {
+    "name": "설탕",
+    "amount": 40,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 5,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 6,
+    "unit": "g"
+   },
+   {
+    "name": "달걀",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "우유",
+    "amount": 150,
+    "unit": "g"
+   },
+   {
+    "name": "버터",
+    "amount": 40,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "버터를 뺀 재료를 섞고 버터를 넣어 반죽한다",
+   "1차 발효 50분",
+   "12분할해 둥글리고 10분 휴지한다",
+   "다시 둥글려 팬에 놓고 2차 발효 35분",
+   "달걀물을 발라 180℃에서 12분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 180,
+   "bakeMinutes": 12,
+   "restMinutes": 95,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 21,
+  "menuId": 21,
+  "title": "기본 깜빠뉴",
+  "servings": "1개",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 250,
+    "unit": "g"
+   },
+   {
+    "name": "통밀가루",
+    "amount": 50,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 6,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 2,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 225,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "가루와 물을 섞어 30분 오토리즈한다",
+   "이스트·소금을 넣고 섞는다",
+   "1차 발효 90분 동안 30분마다 폴딩한다",
+   "둥글게 성형해 반느통에 넣고 2차 발효 50분",
+   "예열한 무쇠냄비에 넣고 칼집을 낸다",
+   "뚜껑 덮고 240℃ 20분, 뚜껑 열고 220℃ 20분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 240,
+   "bakeMinutes": 40,
+   "restMinutes": 170,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ },
+ {
+  "recipeId": 22,
+  "menuId": 22,
+  "title": "기본 포카치아",
+  "servings": "20×30cm 1판",
+  "ingredients": [
+   {
+    "name": "강력분",
+    "amount": 300,
+    "unit": "g"
+   },
+   {
+    "name": "물",
+    "amount": 240,
+    "unit": "g"
+   },
+   {
+    "name": "소금",
+    "amount": 6,
+    "unit": "g"
+   },
+   {
+    "name": "인스턴트 드라이이스트",
+    "amount": 3,
+    "unit": "g"
+   },
+   {
+    "name": "올리브유",
+    "amount": 30,
+    "unit": "g"
+   },
+   {
+    "name": "로즈마리",
+    "amount": 2,
+    "unit": "g"
+   }
+  ],
+  "steps": [
+   "가루·물·이스트·소금을 섞는다",
+   "1차 발효 90분 동안 30분마다 접기",
+   "올리브유 두른 팬에 펴고 2차 발효 40분",
+   "손가락으로 딤플을 내고 올리브유·로즈마리·소금을 뿌린다",
+   "220℃에서 20분 굽는다"
+  ],
+  "bake": {
+   "ovenTemp": 220,
+   "bakeMinutes": 20,
+   "restMinutes": 130,
+   "restType": "발효"
+  },
+  "source": "팀 직접 입력",
+  "verified": false
+ }
+]

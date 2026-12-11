@@ -1,0 +1,23 @@
+# --- Core ---
+Django>=5.2,<5.3                      # LTS 버전
+djangorestframework>=3.16,<3.17
+djangorestframework-simplejwt>=5.5,<6.0   # JWT Access/Refresh, 로그아웃 시 블랙리스트
+django-cors-headers>=4.7,<5.0         # Vite(5173) → Django(8000) 개발용 CORS
+django-filter>=25.1                   # 레시피 탐색·피드 검색과 필터
+
+# --- 환경변수 / 설정 ---
+python-dotenv>=1.1                    # .env에서 API 키 읽기
+
+# --- 이미지 ---
+Pillow>=11.0                          # ImageField (결과 사진, 프로필 사진)
+
+# --- 외부 API ---
+requests>=2.32                        # 기상청 단기예보, YouTube Data API
+anthropic>=0.50                       # LLM API — 쓰기로 한 쪽 하나만 남기세요
+# openai>=1.80
+
+# --- API 문서 ---
+drf-spectacular>=0.28                 # /api/docs Swagger로 API 명세를 자동 생성
+
+# --- 배포 (Lightsail) ---
+gunicorn>=23.0
