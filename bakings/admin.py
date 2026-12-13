@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Menu, SymptomTag
+from .models import BakingPage, Menu, SymptomTag
 
 
 class SymptomTagInline(admin.TabularInline):
@@ -27,3 +27,12 @@ class SymptomTagAdmin(admin.ModelAdmin):
     list_filter = ('menu__category', 'menu')
     search_fields = ('name', 'description', 'menu__name')
     list_select_related = ('menu',)
+
+
+@admin.register(BakingPage)
+class BakingPageAdmin(admin.ModelAdmin):
+    list_display = ('id', 'title', 'user', 'menu', 'status', 'created_at')
+    list_filter = ('status', 'menu')
+    search_fields = ('title', 'user__nickname', 'user__email')
+    list_select_related = ('user', 'menu')
+    raw_id_fields = ('user',)

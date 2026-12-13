@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -43,3 +44,48 @@ class SymptomTag(models.Model):
 
     def __str__(self):
         return f'{self.menu.name} · {self.name}'
+
+
+class BakingPageQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """요청한 사람이 볼 수 있는 페이지.
+
+        남의 페이지는 공개 버전이 1개 이상일 때만 보인다(API 명세 미정 규칙 4).
+        버전 모델(OVENOTE-17) 전이라 지금은 본인 페이지만 해당한다.
+        """
+        if not user.is_authenticated:
+            return self.none()
+        return self.filter(user=user)
+
+
+class BakingPage(models.Model):
+    """메뉴별 베이킹 시리즈. 안에 ver1, ver2… 버전 게시글이 쌓인다 — ERD 수정안 7. BakingPage
+
+    기본 레시피(base_recipe)·포크(forked_from_version) 필드는 Recipe·Version 모델이 생길 때 추가한다.
+    """
+
+    class Status(models.TextChoices):
+        IN_PROGRESS = 'ing', '진행 중'
+        DONE = 'done', '완료'
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='pages', verbose_name='작성자',
+    )
+    # 버전의 증상 태그가 메뉴에 묶여 있어 메뉴는 지울 수 없게 막는다
+    menu = models.ForeignKey(Menu, on_delete=models.PROTECT, related_name='pages', verbose_name='메뉴')
+    title = models.CharField('제목', max_length=100)
+    cover_image_url = models.URLField('커버 이미지 URL', blank=True)
+    goal = models.CharField('목표', max_length=200, blank=True)
+    status = models.CharField('상태', max_length=10, choices=Status.choices, default=Status.IN_PROGRESS)
+    created_at = models.DateTimeField('생성일', auto_now_add=True)
+    updated_at = models.DateTimeField('수정일', auto_now=True)
+
+    objects = BakingPageQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = '베이킹 페이지'
+        verbose_name_plural = '베이킹 페이지'
+
+    def __str__(self):
+        return self.title
