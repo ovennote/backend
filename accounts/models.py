@@ -1,3 +1,59 @@
+from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
-# Create your models here.
+
+class UserManager(BaseUserManager):
+    """username 대신 email로 회원을 만드는 매니저."""
+
+    use_in_migrations = True
+
+    def _create_user(self, email, password, **extra_fields):
+        if not email:
+            raise ValueError('이메일은 필수입니다.')
+        email = self.normalize_email(email)
+        user = self.model(email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_user(self, email, password=None, **extra_fields):
+        extra_fields.setdefault('is_staff', False)
+        extra_fields.setdefault('is_superuser', False)
+        return self._create_user(email, password, **extra_fields)
+
+    def create_superuser(self, email, password=None, **extra_fields):
+        extra_fields.setdefault('is_staff', True)
+        extra_fields.setdefault('is_superuser', True)
+        if extra_fields.get('is_staff') is not True:
+            raise ValueError('관리자는 is_staff=True 여야 합니다.')
+        if extra_fields.get('is_superuser') is not True:
+            raise ValueError('관리자는 is_superuser=True 여야 합니다.')
+        return self._create_user(email, password, **extra_fields)
+
+
+class User(AbstractUser):
+    """회원. 이메일로 로그인하고 username은 쓰지 않는다 (ERD 수정안 1. User)."""
+
+    username = None
+    first_name = None
+    last_name = None
+
+    email = models.EmailField('이메일', unique=True)
+    nickname = models.CharField('닉네임', max_length=20, unique=True)
+    profile_image = models.ImageField('프로필 사진', upload_to='profiles/', blank=True)
+    bio = models.CharField('소개', max_length=200, blank=True)
+    # 위치 권한 거부 시 기본 지역을 쓰므로 null 허용 (기상청 격자 좌표)
+    region_nx = models.PositiveSmallIntegerField(null=True, blank=True)
+    region_ny = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    USERNAME_FIELD = 'email'
+    REQUIRED_FIELDS = ['nickname']
+
+    objects = UserManager()
+
+    class Meta:
+        verbose_name = '회원'
+        verbose_name_plural = '회원'
+
+    def __str__(self):
+        return f'{self.nickname} <{self.email}>'
