@@ -271,3 +271,403 @@ class PageApiTests(TestCase):
 
     def test_my_pages_requires_login(self):
         self.assertEqual(APIClient().get(reverse('bakings:my-page-list')).status_code, 401)
+
+
+# ---- 버전 게시글 (OVENOTE-17) ----
+
+import io  # noqa: E402
+import shutil  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
+from django.test import override_settings  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from .models import Version, VersionPhoto  # noqa: E402
+
+
+def make_image(fmt='PNG', name='cookie.png', size=(10, 10)):
+    buf = io.BytesIO()
+    Image.new('RGB', size, (255, 220, 118)).save(buf, format=fmt)
+    return SimpleUploadedFile(name, buf.getvalue(), content_type=f'image/{fmt.lower()}')
+
+
+class VersionTestBase(TestCase):
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+
+        self.menu = Menu.objects.create(name='마카롱', category='제과')
+        self.pied = SymptomTag.objects.create(menu=self.menu, name='피에 없음', description='d')
+        self.hollow = SymptomTag.objects.create(menu=self.menu, name='속 빔', description='d')
+        self.bread = Menu.objects.create(name='식빵', category='제빵')
+        self.bread_tag = SymptomTag.objects.create(menu=self.bread, name='덜 부풂', description='d')
+
+        self.user = User.objects.create_user(email='a@example.com', password='pw', nickname='도연')
+        self.other = User.objects.create_user(email='b@example.com', password='pw', nickname='유정')
+        self.page = BakingPage.objects.create(user=self.user, menu=self.menu, title='나의 마카롱 연구')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def payload(self, **overrides):
+        data = {
+            'ingredients': [{'name': '아몬드가루', 'amount': 100, 'unit': 'g'}, {'name': '흰자', 'amount': 70, 'unit': 'g'}],
+            'steps': ['머랭을 단단하게 올린다', '마카로나주 40회'],
+            'bake': {'ovenTemp': 150, 'bakeMinutes': 14, 'restMinutes': 30, 'restType': '건조'},
+            'environment': {'temperature': 21.5, 'humidity': 65, 'source': 'KMA'},
+            'goal': '매끈한 윗면',
+            'symptomIds': [self.pied.pk, self.hollow.pk],
+            'symptomText': '피에가 안 생기고 속이 비었음',
+            'rating': 2,
+            'isPublic': True,
+        }
+        data.update(overrides)
+        return data
+
+    def create(self, page=None, client=None, **overrides):
+        page = page or self.page
+        return (client or self.client).post(
+            reverse('bakings:version-create', args=[page.pk]), self.payload(**overrides), format='json',
+        )
+
+    def make_version(self, page=None, **overrides):
+        res = self.create(page=page, **overrides)
+        assert res.status_code == 201, res.data
+        return Version.objects.get(pk=res.data['versionId'])
+
+    def detail_url(self, version):
+        return reverse('bakings:version-detail', args=[version.pk if hasattr(version, 'pk') else version])
+
+    def upload(self, *files, key='images[]', client=None):
+        return (client or self.client).post(reverse('bakings:image-upload'), {key: list(files)}, format='multipart')
+
+
+class SymptomListApiTests(VersionTestBase):
+    def test_list(self):
+        res = APIClient().get(reverse('bakings:menu-symptoms', args=[self.menu.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([s['name'] for s in res.data], ['피에 없음', '속 빔'])
+        self.assertEqual(set(res.data[0]), {'symptomId', 'name', 'description'})
+
+    def test_unknown_menu(self):
+        res = APIClient().get(reverse('bakings:menu-symptoms', args=[9999]))
+        self.assertEqual(res.status_code, 404)
+        self.assertEqual(res.data['code'], 'MENU_NOT_FOUND')
+
+
+class VersionCreateTests(VersionTestBase):
+    def test_create(self):
+        res = self.create()
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data['versionNo'], 1)
+        self.assertEqual(res.data['pageId'], self.page.pk)
+        self.assertEqual(res.data['bake'], {'ovenTemp': 150, 'bakeMinutes': 14, 'restMinutes': 30, 'restType': '건조'})
+        self.assertEqual(res.data['environment'], {'temperature': 21.5, 'humidity': 65.0, 'source': 'KMA'})
+        self.assertEqual(res.data['symptomIds'], [self.pied.pk, self.hollow.pk])
+        self.assertEqual([s['name'] for s in res.data['symptoms']], ['피에 없음', '속 빔'])
+        self.assertEqual(res.data['ingredients'][0], {'name': '아몬드가루', 'amount': 100.0, 'unit': 'g'})
+        self.assertEqual(res.data['author'], {'userId': self.user.pk, 'nickname': '도연'})
+        self.assertTrue(res.data['isMine'])
+        self.assertIsNone(res.data['analysis'])
+        self.assertFalse(res.data['analysisStale'])
+
+    def test_version_no_increments_per_page(self):
+        self.assertEqual(self.create().data['versionNo'], 1)
+        self.assertEqual(self.create().data['versionNo'], 2)
+        other_page = BakingPage.objects.create(user=self.user, menu=self.menu, title='두 번째')
+        self.assertEqual(self.create(page=other_page).data['versionNo'], 1)
+
+    def test_version_no_after_delete_uses_max(self):
+        self.make_version()
+        v2 = self.make_version()
+        self.make_version()
+        self.client.delete(self.detail_url(v2))
+        # 지운 번호를 다시 쓰지 않고 마지막 번호 다음으로
+        self.assertEqual(self.create().data['versionNo'], 4)
+
+    def test_minimal_payload(self):
+        res = self.client.post(reverse('bakings:version-create', args=[self.page.pk]), {
+            'bake': {'ovenTemp': 150, 'bakeMinutes': 14},
+            'symptomIds': [self.pied.pk],
+            'symptomText': '  피에 없음  ',
+        }, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['symptomText'], '피에 없음')
+        self.assertIsNone(res.data['environment'])
+        self.assertIsNone(res.data['rating'])
+        self.assertTrue(res.data['isPublic'])
+        self.assertEqual(res.data['bake']['restType'], None)
+
+    def test_blank_steps_dropped(self):
+        res = self.create(steps=['머랭', '  ', ''])
+        self.assertEqual(res.data['steps'], ['머랭'])
+
+    def test_symptoms_required(self):
+        self.assertEqual(self.create(symptomIds=[]).status_code, 400)
+        self.assertEqual(self.create(symptomText='   ').status_code, 400)
+
+    def test_symptom_of_other_menu_rejected(self):
+        res = self.create(symptomIds=[self.pied.pk, self.bread_tag.pk])
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('symptomIds', res.data)
+
+    def test_duplicate_symptoms_collapsed(self):
+        res = self.create(symptomIds=[self.pied.pk, self.pied.pk])
+        self.assertEqual(res.data['symptomIds'], [self.pied.pk])
+
+    def test_range_validation(self):
+        self.assertEqual(self.create(rating=6).status_code, 400)
+        self.assertEqual(self.create(rating=0).status_code, 400)
+        self.assertEqual(self.create(bake={'ovenTemp': 0, 'bakeMinutes': 14}).status_code, 400)
+        self.assertEqual(self.create(bake={'ovenTemp': 150}).status_code, 400)
+        self.assertEqual(self.create(bake={'ovenTemp': 150, 'bakeMinutes': 14, 'restType': '냉동'}).status_code, 400)
+        self.assertEqual(self.create(environment={'humidity': 120}).status_code, 400)
+        self.assertEqual(self.create(ingredients=[{'name': ' ', 'amount': 1}]).status_code, 400)
+        self.assertEqual(self.create(ingredients=[{'name': 'x'}] * 51).status_code, 400)
+        self.assertFalse(Version.objects.exists())
+
+    def test_user_edited_environment(self):
+        res = self.create(environment={'temperature': 24, 'humidity': 50, 'source': 'USER'})
+        self.assertEqual(res.data['environment']['source'], 'USER')
+
+    def test_others_page(self):
+        # 공개 버전이 없는 남의 페이지는 보이지 않으니 404
+        page = BakingPage.objects.create(user=self.other, menu=self.menu, title='남의 페이지')
+        self.assertEqual(self.create(page=page).status_code, 404)
+        # 공개 버전이 있어 보이는 남의 페이지는 403
+        other_client = APIClient()
+        other_client.force_authenticate(self.other)
+        self.assertEqual(self.create(page=page, client=other_client).status_code, 201)
+        res = self.create(page=page)
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data['code'], 'NOT_VERSION_OWNER')
+
+    def test_requires_login(self):
+        self.assertEqual(self.create(client=APIClient()).status_code, 401)
+
+    def test_page_detail_lists_versions(self):
+        self.make_version(rating=2)
+        self.make_version(rating=5, isPublic=False)
+        res = self.client.get(reverse('bakings:page-detail', args=[self.page.pk]))
+        self.assertEqual([v['versionNo'] for v in res.data['versions']], [1, 2])
+        self.assertEqual(set(res.data['versions'][0]),
+                         {'versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'rating', 'goal', 'createdAt'})
+        self.assertTrue(res.data['overcomeBadge'])
+
+    def test_my_page_list_counts(self):
+        self.make_version(rating=5, isPublic=False)
+        self.make_version()
+        empty = BakingPage.objects.create(user=self.user, menu=self.menu, title='빈 페이지')
+        res = self.client.get(reverse('bakings:my-page-list'))
+        items = {item['pageId']: item for item in res.data['items']}
+        self.assertEqual((items[self.page.pk]['versionCount'], items[self.page.pk]['overcomeBadge']), (2, True))
+        self.assertEqual((items[empty.pk]['versionCount'], items[empty.pk]['overcomeBadge']), (0, False))
+
+
+class VersionVisibilityRuleTests(VersionTestBase):
+    """남에게는 공개 버전만, 공개 버전이 없으면 페이지도 숨긴다(API 명세 0장·미정 규칙 4)"""
+
+    def setUp(self):
+        super().setUp()
+        self.public = self.make_version(rating=2)
+        self.private = self.make_version(rating=5, isPublic=False)
+        self.viewer = APIClient()
+        self.viewer.force_authenticate(self.other)
+
+    def test_private_version_hidden_from_others(self):
+        for client in (self.viewer, APIClient()):
+            res = client.get(self.detail_url(self.private))
+            self.assertEqual(res.status_code, 404)
+            self.assertEqual(res.data['code'], 'VERSION_NOT_FOUND')
+            res = client.get(self.detail_url(self.public))
+            self.assertEqual(res.status_code, 200)
+            self.assertFalse(res.data['isMine'])
+        self.assertEqual(self.client.get(self.detail_url(self.private)).status_code, 200)
+
+    def test_page_shows_only_public_versions_to_others(self):
+        res = self.viewer.get(reverse('bakings:page-detail', args=[self.page.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([v['versionNo'] for v in res.data['versions']], [1])
+        # 비공개 5점 버전으로는 남에게 극복 배지가 붙지 않는다
+        self.assertFalse(res.data['overcomeBadge'])
+        self.assertEqual(APIClient().get(reverse('bakings:page-detail', args=[self.page.pk])).status_code, 200)
+
+    def test_page_hidden_when_no_public_version(self):
+        self.client.patch(reverse('bakings:version-visibility', args=[self.public.pk]), {'isPublic': False},
+                          format='json')
+        self.assertEqual(self.viewer.get(reverse('bakings:page-detail', args=[self.page.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('bakings:page-detail', args=[self.page.pk])).status_code, 200)
+
+    def test_others_cannot_edit(self):
+        url = self.detail_url(self.public)
+        res = self.viewer.put(url, self.payload(), format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.viewer.delete(url).status_code, 403)
+        res = self.viewer.patch(reverse('bakings:version-visibility', args=[self.public.pk]), {'isPublic': False},
+                                format='json')
+        self.assertEqual(res.status_code, 403)
+        # 남의 비공개 버전은 있는지도 모르게 404
+        self.assertEqual(self.viewer.delete(self.detail_url(self.private)).status_code, 404)
+        self.assertEqual(Version.objects.count(), 2)
+
+    def test_page_patch_by_others_still_blocked(self):
+        # 공개 버전이 있어 보이는 페이지라도 수정·삭제는 본인만
+        res = self.viewer.patch(reverse('bakings:page-detail', args=[self.page.pk]), {'title': 'x'}, format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(self.viewer.delete(reverse('bakings:page-detail', args=[self.page.pk])).status_code, 403)
+
+
+class VersionUpdateDeleteTests(VersionTestBase):
+    def test_put_replaces(self):
+        version = self.make_version()
+        res = self.client.put(self.detail_url(version), self.payload(
+            symptomIds=[self.hollow.pk], symptomText='속만 빔', rating=4, environment=None, steps=[],
+        ), format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['versionNo'], 1)
+        self.assertEqual(res.data['symptomIds'], [self.hollow.pk])
+        self.assertEqual(res.data['rating'], 4)
+        self.assertIsNone(res.data['environment'])
+        self.assertEqual(res.data['steps'], [])
+
+    def test_put_validation(self):
+        version = self.make_version()
+        res = self.client.put(self.detail_url(version), self.payload(symptomIds=[self.bread_tag.pk]), format='json')
+        self.assertEqual(res.status_code, 400)
+        version.refresh_from_db()
+        self.assertEqual(list(version.symptoms.values_list('pk', flat=True)), [self.pied.pk, self.hollow.pk])
+
+    def test_visibility(self):
+        version = self.make_version()
+        before = version.updated_at
+        url = reverse('bakings:version-visibility', args=[version.pk])
+        res = self.client.patch(url, {'isPublic': False}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {'isPublic': False})
+        version.refresh_from_db()
+        self.assertFalse(version.is_public)
+        # 공개 전환은 내용 수정이 아니라 수정일이 바뀌지 않는다
+        self.assertEqual(version.updated_at, before)
+        self.assertEqual(self.client.patch(url, {}, format='json').status_code, 400)
+
+    def test_delete(self):
+        version = self.make_version()
+        self.assertEqual(self.client.delete(self.detail_url(version)).status_code, 204)
+        self.assertFalse(Version.objects.exists())
+        self.assertEqual(self.client.delete(self.detail_url(version)).status_code, 404)
+
+    def test_requires_login(self):
+        version = self.make_version()
+        anon = APIClient()
+        self.assertEqual(anon.put(self.detail_url(version), self.payload(), format='json').status_code, 401)
+        self.assertEqual(anon.delete(self.detail_url(version)).status_code, 401)
+
+    def test_page_delete_removes_versions(self):
+        self.make_version()
+        self.client.delete(reverse('bakings:page-detail', args=[self.page.pk]))
+        self.assertFalse(Version.objects.exists())
+
+    def test_used_symptom_cannot_be_deleted(self):
+        self.make_version()
+        with self.assertRaises(ProtectedError):
+            self.pied.delete()
+
+
+class VersionPhotoTests(VersionTestBase):
+    def stored_files(self):
+        root = Path(self.media)
+        return sorted(p.name for p in root.rglob('*') if p.is_file())
+
+    def test_upload(self):
+        res = self.upload(make_image(name='내 사진.png'), make_image('JPEG', 'b.jpg'))
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(len(res.data), 2)
+        self.assertEqual(set(res.data[0]), {'imageId', 'url'})
+        self.assertTrue(res.data[0]['url'].startswith('http://testserver/media/versions/'))
+        photo = VersionPhoto.objects.get(pk=res.data[0]['imageId'])
+        self.assertIsNone(photo.version)
+        self.assertEqual(photo.uploader, self.user)
+        # 원래 파일명은 버린다
+        self.assertNotIn('내 사진', photo.image.name)
+        self.assertTrue(photo.image.name.endswith('.png'))
+
+    def test_upload_plain_key(self):
+        self.assertEqual(self.upload(make_image(), key='images').status_code, 201)
+
+    def test_upload_validation(self):
+        self.assertEqual(self.upload().status_code, 400)
+        self.assertEqual(self.upload(*[make_image() for _ in range(6)]).status_code, 400)
+        self.assertEqual(self.upload(make_image('GIF', 'a.png')).status_code, 400)
+        fake = SimpleUploadedFile('a.png', b'not an image', content_type='image/png')
+        self.assertEqual(self.upload(fake).status_code, 400)
+        self.assertFalse(VersionPhoto.objects.exists())
+
+    def test_upload_size_limit(self):
+        with mock.patch('bakings.serializers.VERSION_IMAGE_MAX_BYTES', 10):
+            self.assertEqual(self.upload(make_image()).status_code, 400)
+
+    def test_upload_requires_login(self):
+        self.assertEqual(self.upload(make_image(), client=APIClient()).status_code, 401)
+
+    def test_attach_in_order_and_thumbnail(self):
+        ids = [item['imageId'] for item in self.upload(make_image(), make_image(), make_image()).data]
+        res = self.create(imageIds=[ids[2], ids[0]])
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data['imageIds'], [ids[2], ids[0]])
+        self.assertEqual([i['imageId'] for i in res.data['images']], [ids[2], ids[0]])
+        page = self.client.get(reverse('bakings:page-detail', args=[self.page.pk])).data
+        self.assertEqual(page['versions'][0]['thumbnailUrl'], res.data['images'][0]['url'])
+
+    def test_cannot_attach_others_or_used_photo(self):
+        other_client = APIClient()
+        other_client.force_authenticate(self.other)
+        others = self.upload(make_image(), client=other_client).data[0]['imageId']
+        self.assertEqual(self.create(imageIds=[others]).status_code, 400)
+
+        mine = self.upload(make_image()).data[0]['imageId']
+        self.assertEqual(self.create(imageIds=[mine]).status_code, 201)
+        # 이미 다른 버전에 붙은 사진은 다시 못 붙인다
+        res = self.create(imageIds=[mine])
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('imageIds', res.data)
+        self.assertEqual(self.create(imageIds=[9999]).status_code, 400)
+
+    def test_max_five_images(self):
+        ids = [item['imageId'] for item in self.upload(*[make_image() for _ in range(5)]).data]
+        extra = self.upload(make_image()).data[0]['imageId']
+        self.assertEqual(self.create(imageIds=ids + [extra]).status_code, 400)
+        self.assertEqual(self.create(imageIds=ids).status_code, 201)
+
+    def test_put_keeps_reorders_and_removes_photos(self):
+        ids = [item['imageId'] for item in self.upload(make_image(), make_image()).data]
+        version = self.make_version(imageIds=ids)
+        new = self.upload(make_image()).data[0]['imageId']
+        self.assertEqual(len(self.stored_files()), 3)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.client.put(self.detail_url(version), self.payload(imageIds=[new, ids[1]]), format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['imageIds'], [new, ids[1]])
+        # 글에서 뺀 사진은 행과 파일 모두 지운다
+        self.assertFalse(VersionPhoto.objects.filter(pk=ids[0]).exists())
+        self.assertEqual(len(self.stored_files()), 2)
+
+    def test_delete_version_removes_files(self):
+        ids = [item['imageId'] for item in self.upload(make_image(), make_image()).data]
+        version = self.make_version(imageIds=ids)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.delete(self.detail_url(version))
+        self.assertFalse(VersionPhoto.objects.exists())
+        self.assertEqual(self.stored_files(), [])
+
+    def test_delete_page_removes_files(self):
+        ids = [item['imageId'] for item in self.upload(make_image()).data]
+        self.make_version(imageIds=ids)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.delete(reverse('bakings:page-detail', args=[self.page.pk]))
+        self.assertEqual(self.stored_files(), [])

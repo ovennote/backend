@@ -1,10 +1,12 @@
+import uuid
+
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from accounts.serializers import UserSummarySerializer
 
-from .models import BakingPage, Menu
+from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
 
 
 class MenuSerializer(serializers.ModelSerializer):
@@ -16,6 +18,16 @@ class MenuSerializer(serializers.ModelSerializer):
     class Meta:
         model = Menu
         fields = ['menuId', 'name', 'category', 'imageUrl']
+
+
+class SymptomSerializer(serializers.ModelSerializer):
+    """GET /menus/{menuId}/symptoms/ 항목"""
+
+    symptomId = serializers.IntegerField(source='id')
+
+    class Meta:
+        model = SymptomTag
+        fields = ['symptomId', 'name', 'description']
 
 
 class MenuBriefSerializer(serializers.Serializer):
@@ -53,6 +65,29 @@ class PageWriteSerializer(serializers.ModelSerializer):
         return value.strip()
 
 
+def _photo_url(photo, request):
+    url = photo.image.url
+    return request.build_absolute_uri(url) if request else url
+
+
+class VersionSummarySerializer(serializers.ModelSerializer):
+    """PageDetail.versions 항목"""
+
+    versionId = serializers.IntegerField(source='id')
+    versionNo = serializers.IntegerField(source='version_no')
+    isPublic = serializers.BooleanField(source='is_public')
+    thumbnailUrl = serializers.SerializerMethodField()
+    createdAt = serializers.DateTimeField(source='created_at')
+
+    class Meta:
+        model = Version
+        fields = ['versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'rating', 'goal', 'createdAt']
+
+    def get_thumbnailUrl(self, obj) -> str | None:
+        photos = list(obj.photos.all())  # prefetch 순서(order) 그대로
+        return _photo_url(photos[0], self.context.get('request')) if photos else None
+
+
 class PageSummarySerializer(serializers.ModelSerializer):
     """GET /users/me/pages/ 항목"""
 
@@ -69,12 +104,28 @@ class PageSummarySerializer(serializers.ModelSerializer):
         fields = ['pageId', 'title', 'menu', 'coverImageUrl', 'goal', 'status',
                   'versionCount', 'overcomeBadge', 'createdAt', 'updatedAt']
 
-    # 버전 모델(OVENOTE-17) 전까지 고정값
+    # 목록은 뷰에서 annotate한 값(version_count·overcome)을 쓰고, 없으면 보이는 버전으로 계산한다
     def get_versionCount(self, obj) -> int:
-        return 0
+        if hasattr(obj, 'version_count'):
+            return obj.version_count
+        return len(self._visible_versions(obj))
 
     def get_overcomeBadge(self, obj) -> bool:
-        return False
+        if hasattr(obj, 'overcome'):
+            return obj.overcome
+        # 남에게는 공개 버전만 따진다(비공개 5점 버전으로 배지가 붙어 보이지 않게)
+        return any(v.rating == 5 for v in self._visible_versions(obj))
+
+    def _visible_versions(self, obj):
+        cache = self.context.setdefault('_visible_versions', {})
+        if obj.pk not in cache:
+            request = self.context.get('request')
+            user = getattr(request, 'user', None)
+            qs = obj.versions.all()
+            if user is None or user.id != obj.user_id:
+                qs = qs.filter(is_public=True)
+            cache[obj.pk] = list(qs.prefetch_related('photos').order_by('version_no'))
+        return cache[obj.pk]
 
 
 class PageDetailSerializer(PageSummarySerializer):
@@ -89,15 +140,277 @@ class PageDetailSerializer(PageSummarySerializer):
         fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
                   'forkedFrom', 'overcomeBadge', 'versions', 'comparison', 'createdAt', 'updatedAt']
 
-    # 버전·포크·비교 분석 모델 전까지 고정값 (OVENOTE-17 / 포크 / 비교 분석)
+    # 포크·비교 분석 모델 전까지 고정값
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_forkedFrom(self, obj):
         return None
 
-    @extend_schema_field(serializers.ListField(child=serializers.DictField()))
+    @extend_schema_field(VersionSummarySerializer(many=True))
     def get_versions(self, obj):
-        return []
+        return VersionSummarySerializer(self._visible_versions(obj), many=True, context=self.context).data
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_comparison(self, obj):
         return None
+
+
+# ---- 버전 게시글 (OVENOTE-17) ----
+
+VERSION_MAX_IMAGES = 5
+VERSION_MAX_INGREDIENTS = 50
+VERSION_MAX_STEPS = 30
+VERSION_TEXT_MAX = 2000
+VERSION_IMAGE_MAX_BYTES = 10 * 1024 * 1024  # NF08: 10MB
+VERSION_IMAGE_FORMATS = {'JPEG': 'jpg', 'PNG': 'png'}  # NF08: JPG·PNG
+
+
+class IngredientSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=50)
+    # "약간"처럼 양을 안 적는 재료도 있어 비워 둘 수 있다
+    amount = serializers.FloatField(min_value=0, max_value=100000, required=False, allow_null=True)
+    unit = serializers.CharField(max_length=10, required=False, allow_blank=True, default='')
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('재료 이름을 입력해 주세요.')
+        return value
+
+
+class BakeSerializer(serializers.Serializer):
+    ovenTemp = serializers.IntegerField(min_value=1, max_value=300)
+    bakeMinutes = serializers.IntegerField(min_value=1, max_value=600)
+    # 발효는 냉장 하룻밤처럼 길 수 있어 24시간까지
+    restMinutes = serializers.IntegerField(min_value=0, max_value=1440, required=False, allow_null=True)
+    restType = serializers.ChoiceField(choices=Version.RestType.choices, required=False, allow_blank=True,
+                                       allow_null=True)
+
+
+class EnvironmentSerializer(serializers.Serializer):
+    temperature = serializers.FloatField(min_value=-30, max_value=50, required=False, allow_null=True)
+    humidity = serializers.FloatField(min_value=0, max_value=100, required=False, allow_null=True)
+    source = serializers.ChoiceField(choices=Version.EnvSource.choices, required=False,
+                                     default=Version.EnvSource.USER)
+
+
+class VersionWriteSerializer(serializers.Serializer):
+    """POST /pages/{pageId}/versions/, PUT /versions/{versionId}/ 요청 (API 명세 6장 VersionRequest)
+
+    PUT도 전체 교체라 같은 형식을 쓴다. context에 page(증상 메뉴 확인)·user(사진 주인 확인)·
+    version(수정일 때, 이미 붙은 사진 허용)이 필요하다.
+    """
+
+    ingredients = IngredientSerializer(many=True, required=False, default=list)
+    steps = serializers.ListField(
+        child=serializers.CharField(max_length=500, allow_blank=True), required=False, default=list,
+        max_length=VERSION_MAX_STEPS,
+    )
+    bake = BakeSerializer()
+    environment = EnvironmentSerializer(required=False, allow_null=True, default=None)
+    goal = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
+    symptomIds = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=20)
+    symptomText = serializers.CharField(max_length=VERSION_TEXT_MAX)
+    additionalInfo = serializers.CharField(max_length=VERSION_TEXT_MAX, required=False, allow_blank=True,
+                                           allow_null=True, default='')
+    rating = serializers.IntegerField(min_value=1, max_value=5, required=False, allow_null=True, default=None)
+    imageIds = serializers.ListField(child=serializers.IntegerField(), required=False, default=list,
+                                     max_length=VERSION_MAX_IMAGES)
+    isPublic = serializers.BooleanField(required=False, default=True)
+
+    def validate_ingredients(self, value):
+        if len(value) > VERSION_MAX_INGREDIENTS:
+            raise serializers.ValidationError(f'재료는 {VERSION_MAX_INGREDIENTS}개까지 적을 수 있어요.')
+        return value
+
+    def validate_steps(self, value):
+        # 빈 줄은 버린다(입력칸만 추가하고 안 쓴 경우)
+        return [step.strip() for step in value if step.strip()]
+
+    def validate_symptomText(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('어떤 결과가 나왔는지 적어 주세요.')
+        return value
+
+    def validate_goal(self, value):
+        return value.strip()
+
+    def validate_additionalInfo(self, value):
+        return (value or '').strip()
+
+    def validate_symptomIds(self, value):
+        ids = list(dict.fromkeys(value))  # 순서 유지하며 중복 제거
+        page = self.context['page']
+        found = set(SymptomTag.objects.filter(menu_id=page.menu_id, pk__in=ids).values_list('pk', flat=True))
+        if len(found) != len(ids):
+            raise serializers.ValidationError('이 메뉴의 증상 태그만 고를 수 있어요.')
+        return ids
+
+    def validate_imageIds(self, value):
+        ids = list(dict.fromkeys(value))
+        version = self.context.get('version')
+        photos = VersionPhoto.objects.filter(pk__in=ids, uploader=self.context['user'])
+        usable = {
+            p.pk for p in photos
+            if p.version_id is None or (version is not None and p.version_id == version.pk)
+        }
+        if len(usable) != len(ids):
+            raise serializers.ValidationError('올린 사진을 찾을 수 없어요. 다시 올려 주세요.')
+        return ids
+
+    def to_model_fields(self):
+        """검증된 값을 Version 필드로 바꾼다(증상·사진 연결은 따로)."""
+        data = self.validated_data
+        bake = data['bake']
+        env = data.get('environment') or {}
+        has_env = env.get('temperature') is not None or env.get('humidity') is not None
+        return {
+            'ingredients': [dict(item) for item in data['ingredients']],
+            'steps': data['steps'],
+            'oven_temp': bake['ovenTemp'],
+            'bake_minutes': bake['bakeMinutes'],
+            'rest_minutes': bake.get('restMinutes'),
+            'rest_type': bake.get('restType') or '',
+            'temperature': env.get('temperature'),
+            'humidity': env.get('humidity'),
+            'env_source': env.get('source', Version.EnvSource.USER) if has_env else Version.EnvSource.USER,
+            'goal': data['goal'],
+            'symptom_text': data['symptomText'],
+            'additional_info': data['additionalInfo'],
+            'rating': data['rating'],
+            'is_public': data['isPublic'],
+        }
+
+
+class VersionImageSerializer(serializers.Serializer):
+    imageId = serializers.IntegerField(source='id')
+    url = serializers.SerializerMethodField()
+
+    def get_url(self, photo) -> str:
+        return _photo_url(photo, self.context.get('request'))
+
+
+class VersionSymptomSerializer(serializers.Serializer):
+    symptomId = serializers.IntegerField(source='id')
+    name = serializers.CharField()
+
+
+class VersionAuthorSerializer(serializers.Serializer):
+    userId = serializers.IntegerField(source='id')
+    nickname = serializers.CharField()
+
+
+class VersionDetailSerializer(serializers.ModelSerializer):
+    """GET·PUT /versions/{id}/, POST /pages/{id}/versions/ 응답 (API 명세 6장 VersionDetail)"""
+
+    versionId = serializers.IntegerField(source='id')
+    pageId = serializers.IntegerField(source='page_id')
+    versionNo = serializers.IntegerField(source='version_no')
+    pageTitle = serializers.CharField(source='page.title')
+    menu = MenuBriefSerializer(source='page.menu')
+    author = VersionAuthorSerializer(source='page.user')
+    bake = serializers.SerializerMethodField()
+    environment = serializers.SerializerMethodField()
+    symptomIds = serializers.SerializerMethodField()
+    symptoms = serializers.SerializerMethodField()
+    symptomText = serializers.CharField(source='symptom_text')
+    additionalInfo = serializers.CharField(source='additional_info')
+    imageIds = serializers.SerializerMethodField()
+    images = serializers.SerializerMethodField()
+    isPublic = serializers.BooleanField(source='is_public')
+    isMine = serializers.SerializerMethodField()
+    likeCount = serializers.SerializerMethodField()
+    commentCount = serializers.SerializerMethodField()
+    isLiked = serializers.SerializerMethodField()
+    analysis = serializers.SerializerMethodField()
+    analysisStale = serializers.SerializerMethodField()
+    createdAt = serializers.DateTimeField(source='created_at')
+    updatedAt = serializers.DateTimeField(source='updated_at')
+
+    class Meta:
+        model = Version
+        fields = [
+            'versionId', 'pageId', 'versionNo', 'pageTitle', 'menu', 'author',
+            'ingredients', 'steps', 'bake', 'environment', 'goal',
+            'symptomIds', 'symptoms', 'symptomText', 'additionalInfo', 'rating',
+            'imageIds', 'images', 'isPublic', 'isMine',
+            'likeCount', 'commentCount', 'isLiked', 'analysis', 'analysisStale',
+            'createdAt', 'updatedAt',
+        ]
+
+    @extend_schema_field(BakeSerializer)
+    def get_bake(self, obj):
+        return {
+            'ovenTemp': obj.oven_temp, 'bakeMinutes': obj.bake_minutes,
+            'restMinutes': obj.rest_minutes, 'restType': obj.rest_type or None,
+        }
+
+    @extend_schema_field(EnvironmentSerializer(allow_null=True))
+    def get_environment(self, obj):
+        if obj.temperature is None and obj.humidity is None:
+            return None
+        return {'temperature': obj.temperature, 'humidity': obj.humidity, 'source': obj.env_source}
+
+    def _symptoms(self, obj):
+        return list(obj.symptoms.all().order_by('versionsymptom__id'))
+
+    def get_symptomIds(self, obj) -> list[int]:
+        return [s.id for s in self._symptoms(obj)]
+
+    @extend_schema_field(VersionSymptomSerializer(many=True))
+    def get_symptoms(self, obj):
+        return VersionSymptomSerializer(self._symptoms(obj), many=True).data
+
+    def get_imageIds(self, obj) -> list[int]:
+        return [p.id for p in obj.photos.all()]
+
+    @extend_schema_field(VersionImageSerializer(many=True))
+    def get_images(self, obj):
+        return VersionImageSerializer(obj.photos.all(), many=True, context=self.context).data
+
+    def get_isMine(self, obj) -> bool:
+        request = self.context.get('request')
+        return bool(request and request.user.is_authenticated and request.user.id == obj.page.user_id)
+
+    # 좋아요·댓글(community)·AI 분석(ai) 모델 전까지 고정값
+    def get_likeCount(self, obj) -> int:
+        return 0
+
+    def get_commentCount(self, obj) -> int:
+        return 0
+
+    def get_isLiked(self, obj) -> bool:
+        return False
+
+    @extend_schema_field(OpenApiTypes.OBJECT)
+    def get_analysis(self, obj):
+        return None
+
+    def get_analysisStale(self, obj) -> bool:
+        return False
+
+
+class VersionVisibilitySerializer(serializers.Serializer):
+    """PATCH /versions/{id}/visibility/"""
+
+    isPublic = serializers.BooleanField()
+
+
+class ImageUploadSerializer(serializers.Serializer):
+    """POST /images/ (multipart `images[]` 최대 5장)"""
+
+    images = serializers.ListField(
+        child=serializers.ImageField(), allow_empty=False, max_length=VERSION_MAX_IMAGES,
+    )
+
+    def validate_images(self, files):
+        for file in files:
+            if file.size > VERSION_IMAGE_MAX_BYTES:
+                raise serializers.ValidationError('사진은 한 장에 10MB 이하로 올려 주세요.')
+            # 확장자·Content-Type은 바꿔서 보낼 수 있으므로 Pillow가 실제로 읽은 형식으로 판단
+            fmt = getattr(getattr(file, 'image', None), 'format', None)
+            if fmt not in VERSION_IMAGE_FORMATS:
+                raise serializers.ValidationError('JPG, PNG 사진만 올릴 수 있어요.')
+            # 원래 파일명은 개인 정보가 담길 수 있어 버리고 임의 이름으로 저장
+            file.name = f'{uuid.uuid4().hex}.{VERSION_IMAGE_FORMATS[fmt]}'
+        return files

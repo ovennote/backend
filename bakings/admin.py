@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import BakingPage, Menu, SymptomTag
+from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 
 
 class SymptomTagInline(admin.TabularInline):
@@ -36,3 +36,35 @@ class BakingPageAdmin(admin.ModelAdmin):
     search_fields = ('title', 'user__nickname', 'user__email')
     list_select_related = ('user', 'menu')
     raw_id_fields = ('user',)
+
+
+class VersionSymptomInline(admin.TabularInline):
+    model = VersionSymptom
+    extra = 0
+    raw_id_fields = ('tag',)
+
+
+class VersionPhotoInline(admin.TabularInline):
+    model = VersionPhoto
+    extra = 0
+    fields = ('image', 'order', 'uploader')
+    raw_id_fields = ('uploader',)
+
+
+@admin.register(Version)
+class VersionAdmin(admin.ModelAdmin):
+    list_display = ('id', 'page', 'version_no', 'rating', 'is_public', 'created_at')
+    list_filter = ('is_public', 'rating')
+    search_fields = ('page__title', 'page__user__nickname', 'symptom_text')
+    list_select_related = ('page',)
+    raw_id_fields = ('page',)
+    inlines = [VersionSymptomInline, VersionPhotoInline]
+
+
+@admin.register(VersionPhoto)
+class VersionPhotoAdmin(admin.ModelAdmin):
+    """연결되지 않은(version 없음) 사진을 찾아 정리할 때 쓴다"""
+
+    list_display = ('id', 'image', 'version', 'uploader', 'order', 'created_at')
+    list_filter = (('version', admin.EmptyFieldListFilter),)
+    raw_id_fields = ('version', 'uploader')

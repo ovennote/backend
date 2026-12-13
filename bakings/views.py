@@ -1,6 +1,9 @@
+from django.db import IntegrityError, transaction
+from django.db.models import Count, Exists, Max, OuterRef, Prefetch
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -9,11 +12,25 @@ from accounts.serializers import ErrorSerializer
 from accounts.views import PublicAPIView
 from config.pagination import ListPagination
 
-from .models import BakingPage, Menu
-from .serializers import MenuSerializer, PageDetailSerializer, PageSummarySerializer, PageWriteSerializer
+from .models import BakingPage, Menu, Version, VersionPhoto, VersionSymptom
+from .serializers import (
+    ImageUploadSerializer,
+    MenuSerializer,
+    PageDetailSerializer,
+    PageSummarySerializer,
+    PageWriteSerializer,
+    SymptomSerializer,
+    VersionDetailSerializer,
+    VersionImageSerializer,
+    VersionVisibilitySerializer,
+    VersionWriteSerializer,
+)
 
 PAGE_NOT_FOUND = {'code': 'PAGE_NOT_FOUND', 'message': '페이지를 찾을 수 없어요.'}
 NOT_PAGE_OWNER = {'code': 'NOT_PAGE_OWNER', 'message': '본인 페이지만 수정·삭제할 수 있어요.'}
+MENU_NOT_FOUND = {'code': 'MENU_NOT_FOUND', 'message': '메뉴를 찾을 수 없어요.'}
+VERSION_NOT_FOUND = {'code': 'VERSION_NOT_FOUND', 'message': '버전을 찾을 수 없어요.'}
+NOT_VERSION_OWNER = {'code': 'NOT_VERSION_OWNER', 'message': '본인 기록만 쓰고 고칠 수 있어요.'}
 
 
 def _page_queryset():
@@ -26,6 +43,17 @@ class MenuListView(PublicAPIView):
     @extend_schema(responses=MenuSerializer(many=True), tags=['menus'])
     def get(self, request):
         return Response(MenuSerializer(Menu.objects.all(), many=True).data)
+
+
+class MenuSymptomListView(PublicAPIView):
+    """GET /api/v1/menus/{menuId}/symptoms/ — 메뉴별 실패 증상 태그 (버전 작성 때 고름)"""
+
+    @extend_schema(responses={200: SymptomSerializer(many=True), 404: ErrorSerializer}, tags=['menus'])
+    def get(self, request, menu_id):
+        menu = Menu.objects.filter(pk=menu_id).first()
+        if menu is None:
+            return Response(MENU_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return Response(SymptomSerializer(menu.symptoms.all(), many=True).data)
 
 
 class PageCreateView(APIView):
@@ -110,10 +138,193 @@ class MyPageListView(generics.ListAPIView):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):  # 스키마 생성 시엔 로그인 사용자가 없음
             return BakingPage.objects.none()
-        qs = _page_queryset().filter(user=self.request.user)
+        # 본인 목록이라 비공개 버전까지 센다
+        qs = _page_queryset().filter(user=self.request.user).annotate(
+            version_count=Count('versions'),
+            overcome=Exists(Version.objects.filter(page=OuterRef('pk'), rating=5)),
+        ).order_by('-created_at', '-id')  # GROUP BY 쿼리엔 Meta.ordering이 적용되지 않아 직접 지정
         page_status = self.request.query_params.get('status')
         if page_status:
             if page_status not in BakingPage.Status.values:
                 raise ValidationError({'status': f'{", ".join(BakingPage.Status.values)} 중 하나여야 해요.'})
             qs = qs.filter(status=page_status)
         return qs
+
+
+# ---- 버전 게시글 (OVENOTE-17) ----
+
+
+def _version_queryset():
+    return Version.objects.select_related('page__menu', 'page__user').prefetch_related(
+        Prefetch('photos', queryset=VersionPhoto.objects.order_by('order', 'id')),
+    )
+
+
+def _save_relations(version, symptom_ids, image_ids):
+    """증상 태그·사진을 요청 순서대로 다시 연결한다(작성·수정 공통)."""
+    VersionSymptom.objects.filter(version=version).delete()
+    VersionSymptom.objects.bulk_create([VersionSymptom(version=version, tag_id=tag_id) for tag_id in symptom_ids])
+
+    # 글에서 빠진 사진은 지운다(파일은 signals에서 커밋 뒤 삭제)
+    for photo in version.photos.exclude(pk__in=image_ids):
+        photo.delete()
+    photos = {p.pk: p for p in VersionPhoto.objects.filter(pk__in=image_ids)}
+    for order, image_id in enumerate(image_ids):
+        photo = photos[image_id]
+        photo.version = version
+        photo.order = order
+        photo.save(update_fields=['version', 'order'])
+
+
+class PageVersionCreateView(APIView):
+    """POST /api/v1/pages/{pageId}/versions/ — 버전 작성 (versionNo는 서버가 1부터 매김)"""
+
+    @extend_schema(
+        request=VersionWriteSerializer,
+        responses={201: VersionDetailSerializer, 400: None, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['versions'],
+    )
+    def post(self, request, page_id):
+        page = BakingPage.objects.visible_to(request.user).filter(pk=page_id).first()
+        if page is None:
+            return Response(PAGE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if page.user_id != request.user.id:
+            return Response(NOT_VERSION_OWNER, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = VersionWriteSerializer(data=request.data, context={'page': page, 'user': request.user})
+        serializer.is_valid(raise_exception=True)
+        fields = serializer.to_model_fields()
+
+        # 같은 페이지에 동시에 두 번 저장되면 번호가 겹칠 수 있어, 유니크 제약에 걸리면 번호를 다시 매긴다
+        for attempt in range(3):
+            try:
+                with transaction.atomic():
+                    last = page.versions.aggregate(last=Max('version_no'))['last'] or 0
+                    version = Version.objects.create(page=page, version_no=last + 1, **fields)
+                    _save_relations(version, serializer.validated_data['symptomIds'],
+                                    serializer.validated_data['imageIds'])
+                break
+            except IntegrityError:
+                if attempt == 2:
+                    raise
+        # 페이지 목록의 최근 수정 순서에 반영
+        page.save(update_fields=['updated_at'])
+
+        version = _version_queryset().get(pk=version.pk)
+        return Response(
+            VersionDetailSerializer(version, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class VersionDetailView(APIView):
+    """GET·PUT·DELETE /api/v1/versions/{versionId}/
+
+    조회는 로그인 선택(비공개는 본인만), 수정·삭제는 본인만.
+    볼 수 없는 버전은 존재 자체를 숨기려고 404로 응답한다(API 명세 0장).
+    """
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return [IsAuthenticated()]
+
+    def _get_version(self, request, version_id):
+        return _version_queryset().visible_to(request.user).filter(pk=version_id).first()
+
+    def _get_own_version(self, request, version_id):
+        version = self._get_version(request, version_id)
+        if version is None:
+            return None, Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if version.page.user_id != request.user.id:
+            return None, Response(NOT_VERSION_OWNER, status=status.HTTP_403_FORBIDDEN)
+        return version, None
+
+    @extend_schema(responses={200: VersionDetailSerializer, 404: ErrorSerializer}, tags=['versions'])
+    def get(self, request, version_id):
+        version = self._get_version(request, version_id)
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return Response(VersionDetailSerializer(version, context={'request': request}).data)
+
+    @extend_schema(
+        request=VersionWriteSerializer,
+        responses={200: VersionDetailSerializer, 400: None, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['versions'],
+    )
+    def put(self, request, version_id):
+        version, error = self._get_own_version(request, version_id)
+        if error:
+            return error
+
+        serializer = VersionWriteSerializer(
+            data=request.data, context={'page': version.page, 'user': request.user, 'version': version},
+        )
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            for field, value in serializer.to_model_fields().items():
+                setattr(version, field, value)
+            version.save()
+            _save_relations(version, serializer.validated_data['symptomIds'], serializer.validated_data['imageIds'])
+
+        version = _version_queryset().get(pk=version.pk)
+        return Response(VersionDetailSerializer(version, context={'request': request}).data)
+
+    @extend_schema(responses={204: None, 403: ErrorSerializer, 404: ErrorSerializer}, tags=['versions'])
+    def delete(self, request, version_id):
+        version, error = self._get_own_version(request, version_id)
+        if error:
+            return error
+        version.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class VersionVisibilityView(APIView):
+    """PATCH /api/v1/versions/{versionId}/visibility/ — 공개·비공개 전환 (AI 재분석과 무관)"""
+
+    @extend_schema(
+        request=VersionVisibilitySerializer,
+        responses={200: VersionVisibilitySerializer, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['versions'],
+    )
+    def patch(self, request, version_id):
+        version = Version.objects.visible_to(request.user).select_related('page').filter(pk=version_id).first()
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if version.page.user_id != request.user.id:
+            return Response(NOT_VERSION_OWNER, status=status.HTTP_403_FORBIDDEN)
+
+        serializer = VersionVisibilitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version.is_public = serializer.validated_data['isPublic']
+        # updated_at은 '내용 수정'이 아니므로 건드리지 않는다
+        Version.objects.filter(pk=version.pk).update(is_public=version.is_public)
+        return Response({'isPublic': version.is_public})
+
+
+class ImageUploadView(APIView):
+    """POST /api/v1/images/ — 버전 사진 먼저 올리기 (multipart `images[]`, 최대 5장)
+
+    여기서 받은 imageId를 버전 작성·수정의 imageIds로 보내면 글에 연결된다.
+    """
+
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        request={'multipart/form-data': ImageUploadSerializer},
+        responses={201: VersionImageSerializer(many=True), 400: None},
+        tags=['versions'],
+    )
+    def post(self, request):
+        # 명세는 `images[]`, 일반 폼은 `images`로 보내므로 둘 다 받는다
+        files = request.FILES.getlist('images[]') + request.FILES.getlist('images')
+        serializer = ImageUploadSerializer(data={'images': files})
+        serializer.is_valid(raise_exception=True)
+        photos = [
+            VersionPhoto.objects.create(uploader=request.user, image=file)
+            for file in serializer.validated_data['images']
+        ]
+        return Response(
+            VersionImageSerializer(photos, many=True, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )

@@ -1,5 +1,7 @@
 from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models import Q
 
 
 class Menu(models.Model):
@@ -50,12 +52,12 @@ class BakingPageQuerySet(models.QuerySet):
     def visible_to(self, user):
         """요청한 사람이 볼 수 있는 페이지.
 
-        남의 페이지는 공개 버전이 1개 이상일 때만 보인다(API 명세 미정 규칙 4).
-        버전 모델(OVENOTE-17) 전이라 지금은 본인 페이지만 해당한다.
+        본인 페이지는 전부, 남의 페이지는 공개 버전이 1개 이상일 때만 보인다(API 명세 미정 규칙 4).
         """
-        if not user.is_authenticated:
-            return self.none()
-        return self.filter(user=user)
+        has_public = Q(versions__is_public=True)
+        if user.is_authenticated:
+            return self.filter(Q(user=user) | has_public).distinct()
+        return self.filter(has_public).distinct()
 
 
 class BakingPage(models.Model):
@@ -89,3 +91,108 @@ class BakingPage(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class VersionQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        """비공개 버전은 작성자 본인만 본다. 남에게는 존재 자체를 숨긴다(API 명세 0장)."""
+        if user.is_authenticated:
+            return self.filter(Q(is_public=True) | Q(page__user=user))
+        return self.filter(is_public=True)
+
+
+class Version(models.Model):
+    """페이지 안의 ver1, ver2… 베이킹 기록 — ERD 수정안 8. Version"""
+
+    class RestType(models.TextChoices):
+        REST = '휴지', '휴지'
+        PROOF = '발효', '발효'
+        DRY = '건조', '건조'
+
+    class EnvSource(models.TextChoices):
+        KMA = 'KMA', '기상청'
+        USER = 'USER', '직접 입력'
+
+    page = models.ForeignKey(BakingPage, on_delete=models.CASCADE, related_name='versions', verbose_name='페이지')
+    version_no = models.PositiveSmallIntegerField('버전 번호')
+    # [{name, amount, unit}] / 문자열 배열 — Recipe와 같은 형식
+    ingredients = models.JSONField('재료', default=list, blank=True)
+    steps = models.JSONField('과정', default=list, blank=True)
+    # 오븐 표기 온도. 실제 온도는 OvenProfile.temp_offset으로 계산
+    oven_temp = models.PositiveSmallIntegerField('굽기 온도(℃)')
+    bake_minutes = models.PositiveSmallIntegerField('굽기 시간(분)')
+    rest_minutes = models.PositiveSmallIntegerField('휴지 시간(분)', null=True, blank=True)
+    rest_type = models.CharField('휴지 종류', max_length=5, choices=RestType.choices, blank=True)
+    temperature = models.FloatField('기온(℃)', null=True, blank=True)
+    humidity = models.FloatField('습도(%)', null=True, blank=True)
+    # 날씨 자동값을 사용자가 고쳤는지 (OVENOTE-18 환경 자동 입력)
+    env_source = models.CharField('환경 출처', max_length=4, choices=EnvSource.choices, default=EnvSource.KMA)
+    goal = models.CharField('목표', max_length=200, blank=True)
+    symptoms = models.ManyToManyField(SymptomTag, through='VersionSymptom', related_name='versions',
+                                      verbose_name='실패 증상')
+    symptom_text = models.TextField('증상 설명')
+    # AI 되묻기 답변이 붙는 곳. 직접 고칠 수도 있다
+    additional_info = models.TextField('추가 정보', blank=True)
+    # 사용자 자기평가 별점. 5점 버전이 있으면 페이지에 극복 배지
+    rating = models.PositiveSmallIntegerField(
+        '별점', null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(5)],
+    )
+    is_public = models.BooleanField('공개', default=True)
+    created_at = models.DateTimeField('작성일', auto_now_add=True)
+    updated_at = models.DateTimeField('수정일', auto_now=True)
+
+    objects = VersionQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['page_id', 'version_no']
+        verbose_name = '버전'
+        verbose_name_plural = '버전'
+        constraints = [
+            models.UniqueConstraint(fields=['page', 'version_no'], name='uniq_version_no_per_page'),
+            models.CheckConstraint(
+                condition=Q(rating__isnull=True) | Q(rating__gte=1, rating__lte=5), name='version_rating_1_to_5',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.page.title} · ver{self.version_no}'
+
+
+class VersionSymptom(models.Model):
+    """버전 ↔ 증상 태그 N:M — ERD 수정안 9"""
+
+    version = models.ForeignKey(Version, on_delete=models.CASCADE)
+    # 기록에 쓰인 증상은 시드를 고쳐도 지워지지 않게 막는다
+    tag = models.ForeignKey(SymptomTag, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['version', 'tag'], name='uniq_symptom_per_version'),
+        ]
+
+
+class VersionPhoto(models.Model):
+    """버전 결과 사진 — ERD 수정안 10
+
+    먼저 POST /images/로 올리고(version 없음) 글을 쓸 때 imageIds로 연결한다.
+    """
+
+    version = models.ForeignKey(
+        Version, on_delete=models.CASCADE, null=True, blank=True, related_name='photos', verbose_name='버전',
+    )
+    # 남이 올린 사진 id를 내 글에 붙이지 못하게 올린 사람을 남긴다
+    uploader = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='version_photos', verbose_name='올린 사람',
+    )
+    image = models.ImageField('사진', upload_to='versions/%Y/%m/')
+    # 글에서의 순서. AI 분석에는 앞 3장만 쓴다
+    order = models.PositiveSmallIntegerField('순서', default=0)
+    created_at = models.DateTimeField('올린 날', auto_now_add=True)
+
+    class Meta:
+        ordering = ['order', 'id']
+        verbose_name = '버전 사진'
+        verbose_name_plural = '버전 사진'
+
+    def __str__(self):
+        return self.image.name

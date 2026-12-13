@@ -6,7 +6,13 @@ app_name = 'bakings'
 
 urlpatterns = [
     path('menus/', views.MenuListView.as_view(), name='menu-list'),
+    path('menus/<int:menu_id>/symptoms/', views.MenuSymptomListView.as_view(), name='menu-symptoms'),
     path('pages/', views.PageCreateView.as_view(), name='page-create'),
     path('pages/<int:page_id>/', views.PageDetailView.as_view(), name='page-detail'),
+    path('pages/<int:page_id>/versions/', views.PageVersionCreateView.as_view(), name='version-create'),
+    path('versions/<int:version_id>/', views.VersionDetailView.as_view(), name='version-detail'),
+    path('versions/<int:version_id>/visibility/', views.VersionVisibilityView.as_view(),
+         name='version-visibility'),
+    path('images/', views.ImageUploadView.as_view(), name='image-upload'),
     path('users/me/pages/', views.MyPageListView.as_view(), name='my-page-list'),
 ]
