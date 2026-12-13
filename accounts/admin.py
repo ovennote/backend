@@ -1,11 +1,18 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import User
+from .models import OvenProfile, User
+
+
+class OvenProfileInline(admin.StackedInline):
+    model = OvenProfile
+    can_delete = False
+    extra = 0
 
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
+    inlines = [OvenProfileInline]
     ordering = ('-date_joined',)
     list_display = ('email', 'nickname', 'is_staff', 'is_active', 'date_joined')
     search_fields = ('email', 'nickname')

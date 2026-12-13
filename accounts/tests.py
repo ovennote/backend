@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import TestCase
+
+from accounts.models import OvenProfile
 from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -484,3 +486,61 @@ class ProfileImageTests(TestCase):
     def test_requires_file_and_login(self):
         self.assertEqual(self.client.post(self.url, {}, format='multipart').status_code, 400)
         self.assertEqual(APIClient().post(self.url, {'image': make_image()}, format='multipart').status_code, 401)
+
+
+# ---- 오븐 성향 메모 (OVENOTE-64) ----
+
+
+class MyOvenTests(TestCase):
+    url = reverse('users:my_oven')
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(email='baker@example.com', password='oven-note-2026', nickname='도연')
+        self.client.force_authenticate(self.user)
+
+    def test_requires_login(self):
+        self.assertEqual(APIClient().get(self.url).status_code, 401)
+        self.assertEqual(APIClient().put(self.url, {}, format='json').status_code, 401)
+
+    def test_get_before_saving_returns_defaults(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {'ovenType': '', 'tempOffset': 0, 'memo': '', 'updatedAt': None})
+        self.assertFalse(OvenProfile.objects.exists())  # 조회만으로는 만들지 않음
+
+    def test_put_creates_then_updates(self):
+        body = {'ovenType': ' 컨벡션 ', 'tempOffset': 10, 'memo': ' 뒤쪽이 더 탐 '}
+        res = self.client.put(self.url, body, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['ovenType'], '컨벡션')
+        self.assertEqual(res.data['memo'], '뒤쪽이 더 탐')
+        self.assertIsNotNone(res.data['updatedAt'])
+
+        res = self.client.put(self.url, {'ovenType': '가스', 'tempOffset': -5, 'memo': ''}, format='json')
+        self.assertEqual(res.data['tempOffset'], -5)
+        self.assertEqual(OvenProfile.objects.count(), 1)
+        self.assertEqual(self.client.get(self.url).data['ovenType'], '가스')
+
+    def test_put_missing_fields_reset_to_default(self):
+        self.client.put(self.url, {'ovenType': '컨벡션', 'tempOffset': 10, 'memo': '메모'}, format='json')
+        res = self.client.put(self.url, {'ovenType': '전기'}, format='json')
+        self.assertEqual(res.data['tempOffset'], 0)
+        self.assertEqual(res.data['memo'], '')
+
+    def test_validation(self):
+        for body in ({'tempOffset': 51}, {'tempOffset': -51}, {'tempOffset': '높음'}, {'ovenType': 'x' * 31}, {'memo': 'x' * 501}):
+            self.assertEqual(self.client.put(self.url, body, format='json').status_code, 400, body)
+
+    def test_each_user_has_own_oven(self):
+        other = User.objects.create_user(email='other@example.com', password='oven-note-2026', nickname='다른사람')
+        OvenProfile.objects.create(user=other, oven_type='가스', temp_offset=20)
+        self.assertEqual(self.client.get(self.url).data['ovenType'], '')
+        self.client.put(self.url, {'ovenType': '컨벡션'}, format='json')
+        other.oven.refresh_from_db()
+        self.assertEqual(other.oven.oven_type, '가스')
+
+    def test_deleted_with_user(self):
+        self.client.put(self.url, {'ovenType': '컨벡션'}, format='json')
+        self.user.delete()
+        self.assertFalse(OvenProfile.objects.exists())

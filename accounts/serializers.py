@@ -178,3 +178,29 @@ class ProfileImageSerializer(serializers.Serializer):
 
 class ProfileImageResponseSerializer(serializers.Serializer):
     profileImageUrl = serializers.CharField()
+
+
+# ---- 오븐 성향 메모 (OVENOTE-64) ----
+
+OVEN_TEMP_OFFSET_LIMIT = 50  # 가정용 오븐 오차로 현실적인 범위(±50℃). 오타(예: 100) 방지
+
+
+class OvenProfileSerializer(serializers.Serializer):
+    """GET·PUT /users/me/oven/. PUT은 전체 교체라 보내지 않은 항목은 기본값('' / 0)이 된다."""
+
+    ovenType = serializers.CharField(source='oven_type', max_length=30, required=False, allow_blank=True, default='')
+    tempOffset = serializers.IntegerField(
+        source='temp_offset',
+        required=False,
+        default=0,
+        min_value=-OVEN_TEMP_OFFSET_LIMIT,
+        max_value=OVEN_TEMP_OFFSET_LIMIT,
+    )
+    memo = serializers.CharField(max_length=500, required=False, allow_blank=True, default='')
+    updatedAt = serializers.DateTimeField(source='updated_at', read_only=True, allow_null=True)
+
+    def validate_ovenType(self, value):
+        return value.strip()
+
+    def validate_memo(self, value):
+        return value.strip()
