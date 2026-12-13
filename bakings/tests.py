@@ -671,3 +671,145 @@ class VersionPhotoTests(VersionTestBase):
         with self.captureOnCommitCallbacks(execute=True):
             self.client.delete(reverse('bakings:page-detail', args=[self.page.pk]))
         self.assertEqual(self.stored_files(), [])
+
+
+# ---------------------------------------------------------------------------
+# 날씨 자동 입력 (OVENOTE-18) — 기상청 호출은 모두 모킹
+# ---------------------------------------------------------------------------
+from datetime import datetime as _dt  # noqa: E402
+
+import requests  # noqa: E402
+from django.core.cache import cache  # noqa: E402
+
+from data.scripts.weather.kma import KST  # noqa: E402
+
+from . import weather  # noqa: E402
+
+KMA_GET = 'data.scripts.weather.kma.requests.get'
+
+
+def kma_ok(t1h='21.5', reh='65'):
+    res = mock.Mock()
+    res.raise_for_status.return_value = None
+    res.json.return_value = {'response': {
+        'header': {'resultCode': '00', 'resultMsg': 'NORMAL_SERVICE'},
+        'body': {'items': {'item': [
+            {'category': 'T1H', 'obsrValue': t1h},
+            {'category': 'REH', 'obsrValue': reh},
+            {'category': 'RN1', 'obsrValue': '0'},
+        ]}},
+    }}
+    return res
+
+
+def kma_error(code='03', msg='NO_DATA'):
+    res = mock.Mock()
+    res.raise_for_status.return_value = None
+    res.json.return_value = {'response': {'header': {'resultCode': code, 'resultMsg': msg}}}
+    return res
+
+
+@override_settings(DATA_GO_KR_KEY='test-key')
+class WeatherServiceTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_grid_matches_kma_examples(self):
+        self.assertEqual(weather.to_grid(37.5665, 126.9780), (60, 127))   # 서울 중구
+        self.assertEqual(weather.to_grid(33.4996, 126.5312), (53, 38))    # 제주시
+        self.assertIsNone(weather.to_grid(35.6762, 139.6503))             # 도쿄 → 격자 밖
+
+    def test_base_time_waits_ten_minutes_after_the_hour(self):
+        with mock.patch(KMA_GET, return_value=kma_ok()) as get:
+            weather.current_weather(37.5665, 126.9780, now=_dt(2026, 12, 13, 10, 5, tzinfo=KST))
+            self.assertEqual(get.call_args.kwargs['params']['base_time'], '0900')
+            data = weather.current_weather(37.5665, 126.9780, now=_dt(2026, 12, 13, 10, 30, tzinfo=KST))
+            self.assertEqual(get.call_args.kwargs['params']['base_time'], '1000')
+        self.assertEqual(data['baseTime'], '2026-12-13T10:00+09:00')
+
+    def test_falls_back_to_previous_hour_when_not_ready(self):
+        with mock.patch(KMA_GET, side_effect=[kma_error(), kma_ok(t1h='3.1', reh='58')]) as get:
+            data = weather.current_weather(37.5665, 126.9780, now=_dt(2026, 12, 13, 10, 30, tzinfo=KST))
+        self.assertEqual([c.kwargs['params']['base_time'] for c in get.call_args_list], ['1000', '0900'])
+        self.assertEqual(data, {'temperature': 3.1, 'humidity': 58,
+                                'baseTime': '2026-12-13T09:00+09:00', 'source': 'KMA'})
+
+    def test_caches_same_grid_and_base_time(self):
+        now = _dt(2026, 12, 13, 10, 30, tzinfo=KST)
+        with mock.patch(KMA_GET, return_value=kma_ok()) as get:
+            weather.current_weather(37.5665, 126.9780, now=now)
+            weather.current_weather(37.5700, 126.9800, now=now)  # 같은 격자
+        self.assertEqual(get.call_count, 1)
+
+    @override_settings(DATA_GO_KR_KEY='abc%2Bdef%3D%3D')
+    def test_encoded_key_is_decoded_once(self):
+        with mock.patch(KMA_GET, return_value=kma_ok()) as get:
+            weather.current_weather(37.5665, 126.9780)
+        self.assertEqual(get.call_args.kwargs['params']['serviceKey'], 'abc+def==')
+
+    def test_failure_log_does_not_leak_key(self):
+        leak = requests.ConnectionError('https://apis.data.go.kr/...?serviceKey=test-key&nx=60')
+        with mock.patch(KMA_GET, side_effect=leak), self.assertLogs('bakings.weather', 'WARNING') as logs:
+            with self.assertRaises(weather.WeatherUnavailable):
+                weather.current_weather(37.5665, 126.9780)
+        self.assertNotIn('test-key', '\n'.join(logs.output))
+        self.assertIn('ConnectionError', '\n'.join(logs.output))
+
+    @override_settings(DATA_GO_KR_KEY='')
+    def test_missing_key(self):
+        with mock.patch(KMA_GET) as get, self.assertLogs('bakings.weather', 'ERROR'):
+            with self.assertRaises(weather.WeatherUnavailable):
+                weather.current_weather(37.5665, 126.9780)
+        get.assert_not_called()
+
+
+@override_settings(DATA_GO_KR_KEY='test-key')
+class WeatherApiTests(TestCase):
+    url = '/api/v1/weather/current/'
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(email='a@example.com', password='pw', nickname='도연')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def test_requires_login(self):
+        self.assertEqual(APIClient().get(self.url).status_code, 401)
+
+    def test_current_weather_for_location(self):
+        with mock.patch(KMA_GET, return_value=kma_ok()) as get:
+            res = self.client.get(self.url, {'lat': 33.4996, 'lon': 126.5312})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(set(res.data), {'temperature', 'humidity', 'baseTime', 'source'})
+        self.assertEqual((res.data['temperature'], res.data['humidity'], res.data['source']), (21.5, 65, 'KMA'))
+        params = get.call_args.kwargs['params']
+        self.assertEqual((params['nx'], params['ny'], params['dataType']), (53, 38, 'JSON'))
+
+    def test_defaults_to_seoul_without_location(self):
+        with mock.patch(KMA_GET, return_value=kma_ok()) as get:
+            res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        params = get.call_args.kwargs['params']
+        self.assertEqual((params['nx'], params['ny']), (60, 127))
+
+    def test_invalid_location(self):
+        with mock.patch(KMA_GET) as get:
+            self.assertEqual(self.client.get(self.url, {'lat': 37.5}).status_code, 400)
+            self.assertEqual(self.client.get(self.url, {'lat': 'abc', 'lon': 127}).status_code, 400)
+            self.assertEqual(self.client.get(self.url, {'lat': 91, 'lon': 127}).status_code, 400)
+            res = self.client.get(self.url, {'lat': 35.6762, 'lon': 139.6503})
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['code'], 'LOCATION_OUT_OF_RANGE')
+        get.assert_not_called()
+
+    def test_kma_failure_is_502(self):
+        with mock.patch(KMA_GET, side_effect=requests.Timeout()), self.assertLogs('bakings.weather', 'WARNING'):
+            res = self.client.get(self.url, {'lat': 37.5665, 'lon': 126.9780})
+        self.assertEqual(res.status_code, 502)
+        self.assertEqual(res.data['code'], 'WEATHER_UNAVAILABLE')
+
+    def test_throttled_per_user(self):
+        with mock.patch(KMA_GET, return_value=kma_ok()):
+            codes = [self.client.get(self.url).status_code for _ in range(31)]
+        self.assertEqual(codes[:30], [200] * 30)
+        self.assertEqual(codes[30], 429)
