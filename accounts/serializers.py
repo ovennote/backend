@@ -14,6 +14,10 @@ class TokenRefreshResponseSerializer(serializers.Serializer):
     accessToken = serializers.CharField()
 
 
+class LogoutRequestSerializer(serializers.Serializer):
+    refreshToken = serializers.CharField()
+
+
 # ---- 회원가입 (OVENOTE-45) ----
 
 

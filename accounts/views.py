@@ -6,8 +6,10 @@ from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.exceptions import ExpiredTokenError, InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings as jwt_settings
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .serializers import (
@@ -17,6 +19,7 @@ from .serializers import (
     ErrorSerializer,
     LoginResponseSerializer,
     LoginSerializer,
+    LogoutRequestSerializer,
     SignupResponseSerializer,
     SignupSerializer,
     TokenRefreshRequestSerializer,
@@ -120,6 +123,57 @@ class LoginView(PublicAPIView):
                 'user': UserSummarySerializer(user, context={'request': request}).data,
             }
         )
+
+
+def _is_blacklisted(raw_token):
+    """이미 로그아웃된 토큰인지. 서명 검증 없이 jti만 읽는다 (상태를 바꾸지 않는 판단에만 사용)"""
+    try:
+        jti = RefreshToken(raw_token, verify=False)[jwt_settings.JTI_CLAIM]
+    except (TokenError, KeyError):
+        return False
+    return BlacklistedToken.objects.filter(token__jti=jti).exists()
+
+
+class LogoutView(APIView):
+    """POST /api/v1/accounts/logout/ — refresh 토큰 폐기(blacklist). 로그인 필요.
+
+    access 토큰은 서버에 저장하지 않는 JWT라 만료(30분)까지는 유효하다. 프론트는 로그아웃 시 바로 지운다.
+    """
+
+    @extend_schema(
+        request=LogoutRequestSerializer,
+        responses={204: None, 400: ErrorSerializer, 403: ErrorSerializer},
+        tags=['accounts'],
+    )
+    def post(self, request):
+        serializer = LogoutRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        raw = serializer.validated_data['refreshToken']
+
+        try:
+            token = RefreshToken(raw)
+        except ExpiredTokenError:
+            # 이미 쓸 수 없는 토큰 → 로그아웃된 것과 같다 (여러 번 눌러도 안전하게)
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        except TokenError:
+            if _is_blacklisted(raw):
+                return Response(status=status.HTTP_204_NO_CONTENT)
+            # 401로 주면 프론트 인터셉터가 "access 만료"로 오인해 재발급을 시도하므로 400
+            return Response(
+                {'code': 'INVALID_TOKEN', 'message': '유효하지 않은 토큰이에요.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # 남의 refresh 토큰은 폐기할 수 없다
+        owner_id = str(token.get(jwt_settings.USER_ID_CLAIM))
+        if owner_id != str(getattr(request.user, jwt_settings.USER_ID_FIELD)):
+            return Response(
+                {'code': 'TOKEN_OWNER_MISMATCH', 'message': '본인의 토큰만 로그아웃할 수 있어요.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        token.blacklist()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CheckEmailView(PublicAPIView):
