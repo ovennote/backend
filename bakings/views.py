@@ -1,5 +1,6 @@
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -95,9 +96,13 @@ class PageDetailView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-@extend_schema(tags=['pages'])
+@extend_schema(
+    tags=['pages'],
+    parameters=[OpenApiParameter('status', str, enum=BakingPage.Status.values, required=False,
+                                 description='진행 상태로 거르기 (없으면 전체)')],
+)
 class MyPageListView(generics.ListAPIView):
-    """GET /api/v1/users/me/pages/?page&size — 내 페이지 목록 (비공개 포함, 최신순)"""
+    """GET /api/v1/users/me/pages/?page&size&status — 내 페이지 목록 (비공개 포함, 최신순)"""
 
     serializer_class = PageSummarySerializer
     pagination_class = ListPagination
@@ -105,4 +110,10 @@ class MyPageListView(generics.ListAPIView):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):  # 스키마 생성 시엔 로그인 사용자가 없음
             return BakingPage.objects.none()
-        return _page_queryset().filter(user=self.request.user)
+        qs = _page_queryset().filter(user=self.request.user)
+        page_status = self.request.query_params.get('status')
+        if page_status:
+            if page_status not in BakingPage.Status.values:
+                raise ValidationError({'status': f'{", ".join(BakingPage.Status.values)} 중 하나여야 해요.'})
+            qs = qs.filter(status=page_status)
+        return qs

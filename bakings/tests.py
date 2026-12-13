@@ -260,5 +260,14 @@ class PageApiTests(TestCase):
         res = self.client.get(reverse('bakings:my-page-list'), {'size': 1000})
         self.assertEqual(res.data['size'], 50)
 
+    def test_my_pages_status_filter(self):
+        self.make_page(title='진행')
+        self.make_page(title='끝', status='done')
+        url = reverse('bakings:my-page-list')
+        self.assertEqual([p['title'] for p in self.client.get(url, {'status': 'done'}).data['items']], ['끝'])
+        self.assertEqual([p['title'] for p in self.client.get(url, {'status': 'ing'}).data['items']], ['진행'])
+        self.assertEqual(self.client.get(url).data['total'], 2)
+        self.assertEqual(self.client.get(url, {'status': 'paused'}).status_code, 400)
+
     def test_my_pages_requires_login(self):
         self.assertEqual(APIClient().get(reverse('bakings:my-page-list')).status_code, 401)
