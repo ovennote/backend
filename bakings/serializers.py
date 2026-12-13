@@ -414,3 +414,22 @@ class ImageUploadSerializer(serializers.Serializer):
             # 원래 파일명은 개인 정보가 담길 수 있어 버리고 임의 이름으로 저장
             file.name = f'{uuid.uuid4().hex}.{VERSION_IMAGE_FORMATS[fmt]}'
         return files
+
+
+class WeatherQuerySerializer(serializers.Serializer):
+    """GET /weather/current/ 쿼리. 위치 권한을 거부하면 둘 다 빼고 호출 → 기본 지역(서울)"""
+
+    lat = serializers.FloatField(required=False, min_value=-90, max_value=90)
+    lon = serializers.FloatField(required=False, min_value=-180, max_value=180)
+
+    def validate(self, attrs):
+        if ('lat' in attrs) != ('lon' in attrs):
+            raise serializers.ValidationError({'location': ['lat과 lon은 함께 보내야 해요.']})
+        return attrs
+
+
+class WeatherSerializer(serializers.Serializer):
+    temperature = serializers.FloatField(help_text='기온(℃), 기상청 T1H')
+    humidity = serializers.IntegerField(help_text='습도(%), 기상청 REH')
+    baseTime = serializers.DateTimeField(help_text='관측 기준 시각 (KST)')
+    source = serializers.ChoiceField(choices=['KMA'])

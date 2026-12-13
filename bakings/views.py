@@ -6,6 +6,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
@@ -24,13 +25,24 @@ from .serializers import (
     VersionImageSerializer,
     VersionVisibilitySerializer,
     VersionWriteSerializer,
+    WeatherQuerySerializer,
+    WeatherSerializer,
 )
+from .weather import DEFAULT_LOCATION, WeatherUnavailable, current_weather, to_grid
 
 PAGE_NOT_FOUND = {'code': 'PAGE_NOT_FOUND', 'message': '페이지를 찾을 수 없어요.'}
 NOT_PAGE_OWNER = {'code': 'NOT_PAGE_OWNER', 'message': '본인 페이지만 수정·삭제할 수 있어요.'}
 MENU_NOT_FOUND = {'code': 'MENU_NOT_FOUND', 'message': '메뉴를 찾을 수 없어요.'}
 VERSION_NOT_FOUND = {'code': 'VERSION_NOT_FOUND', 'message': '버전을 찾을 수 없어요.'}
 NOT_VERSION_OWNER = {'code': 'NOT_VERSION_OWNER', 'message': '본인 기록만 쓰고 고칠 수 있어요.'}
+LOCATION_OUT_OF_RANGE = {
+    'code': 'LOCATION_OUT_OF_RANGE',
+    'message': '기상청 자료가 없는 위치예요. 기온·습도를 직접 입력해 주세요.',
+}
+WEATHER_UNAVAILABLE = {
+    'code': 'WEATHER_UNAVAILABLE',
+    'message': '지금은 날씨 정보를 가져올 수 없어요. 기온·습도를 직접 입력해 주세요.',
+}
 
 
 def _page_queryset():
@@ -328,3 +340,38 @@ class ImageUploadView(APIView):
             VersionImageSerializer(photos, many=True, context={'request': request}).data,
             status=status.HTTP_201_CREATED,
         )
+
+
+class WeatherThrottle(UserRateThrottle):
+    scope = 'weather'
+
+
+class WeatherCurrentView(APIView):
+    """GET /api/v1/weather/current/?lat=&lon= — 현재 기온·습도 (기상청 초단기실황)
+
+    버전 작성 화면이 환경 값을 미리 채울 때 부른다. DB에는 저장하지 않는다.
+    lat·lon을 빼면 기본 지역(서울) 날씨를 준다.
+    """
+
+    throttle_classes = [WeatherThrottle]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('lat', float, required=False, description='위도. lon과 함께 보내거나 둘 다 생략(서울)'),
+            OpenApiParameter('lon', float, required=False, description='경도'),
+        ],
+        responses={200: WeatherSerializer, 400: ErrorSerializer, 502: ErrorSerializer},
+        tags=['weather'],
+    )
+    def get(self, request):
+        query = WeatherQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        lat = query.validated_data.get('lat', DEFAULT_LOCATION[0])
+        lon = query.validated_data.get('lon', DEFAULT_LOCATION[1])
+        if to_grid(lat, lon) is None:
+            return Response(LOCATION_OUT_OF_RANGE, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            data = current_weather(lat, lon)
+        except WeatherUnavailable:
+            return Response(WEATHER_UNAVAILABLE, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(data)

@@ -12,7 +12,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from datetime import timedelta
 from pathlib import Path
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -160,6 +160,8 @@ REST_FRAMEWORK = {
         'check_duplicate': '30/min',
         'signup': '20/hour',
         'login': '10/min',
+        # 날씨 조회는 기상청 일일 호출 한도를 지키려고 로그인 사용자당 제한
+        'weather': '30/min',
     },
 }
 
@@ -181,3 +183,11 @@ SPECTACULAR_SETTINGS = {
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# 공공데이터포털 인증키 (기상청 초단기실황, 날씨 자동 입력). Decoding 값을 넣는다
+# backend/.env에 없으면 데이터 파이프라인이 쓰는 data/.env에서 이 키만 읽는다 (같은 키라 두 번 적지 않도록)
+DATA_GO_KR_KEY = (
+    os.environ.get('DATA_GO_KR_KEY')
+    or dotenv_values(BASE_DIR / 'data' / '.env').get('DATA_GO_KR_KEY')
+    or ''
+)
