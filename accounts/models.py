@@ -67,3 +67,21 @@ class User(AbstractUser):
 
     def __str__(self):
         return f'{self.nickname} <{self.email}>'
+
+
+class OvenProfile(models.Model):
+    """오븐 성향 (ERD 수정안 2. OvenProfile). AI 분석 때 실제 온도 환산에 쓴다."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='oven')
+    oven_type = models.CharField('오븐 종류', max_length=30, blank=True)  # 컨벡션/전기/가스 등
+    # 표기 온도 대비 실제 온도 차(℃). 표기 170℃인데 실제 180℃면 +10
+    temp_offset = models.SmallIntegerField('온도 차이(℃)', default=0)
+    memo = models.TextField('메모', blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = '오븐 성향'
+        verbose_name_plural = '오븐 성향'
+
+    def __str__(self):
+        return f'{self.user.nickname}의 오븐'

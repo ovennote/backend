@@ -22,6 +22,7 @@ from .serializers import (
     LoginSerializer,
     LogoutRequestSerializer,
     MeSerializer,
+    OvenProfileSerializer,
     MeUpdateSerializer,
     ProfileImageResponseSerializer,
     ProfileImageSerializer,
@@ -32,6 +33,7 @@ from .serializers import (
     UserSummarySerializer,
     normalize_email,
 )
+from .models import OvenProfile
 from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle
 
 User = get_user_model()
@@ -262,3 +264,23 @@ class ProfileImageView(APIView):
 
         url = request.build_absolute_uri(user.profile_image.url)
         return Response({'profileImageUrl': url})
+
+
+# ---- 오븐 성향 메모 (OVENOTE-64) ----
+
+
+class MyOvenView(APIView):
+    """GET·PUT /api/v1/users/me/oven/ — 내 오븐 성향 조회·저장(없으면 생성)"""
+
+    @extend_schema(responses=OvenProfileSerializer, tags=['users'])
+    def get(self, request):
+        # 아직 저장 전이면 404 대신 기본값(updatedAt=null)을 준다. 화면은 항상 같은 형태로 그리면 된다
+        oven = OvenProfile.objects.filter(user=request.user).first() or OvenProfile(user=request.user)
+        return Response(OvenProfileSerializer(oven).data)
+
+    @extend_schema(request=OvenProfileSerializer, responses=OvenProfileSerializer, tags=['users'])
+    def put(self, request):
+        serializer = OvenProfileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        oven, _ = OvenProfile.objects.update_or_create(user=request.user, defaults=serializer.validated_data)
+        return Response(OvenProfileSerializer(oven).data)
