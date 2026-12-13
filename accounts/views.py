@@ -1,4 +1,5 @@
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.models import update_last_login
 from django.db import IntegrityError, transaction
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
@@ -7,18 +8,23 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from .serializers import (
     AvailabilitySerializer,
     CheckEmailQuerySerializer,
     CheckNicknameQuerySerializer,
+    ErrorSerializer,
+    LoginResponseSerializer,
+    LoginSerializer,
     SignupResponseSerializer,
     SignupSerializer,
     TokenRefreshRequestSerializer,
     TokenRefreshResponseSerializer,
+    UserSummarySerializer,
     normalize_email,
 )
-from .throttles import CheckDuplicateThrottle, SignupThrottle
+from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle
 
 User = get_user_model()
 
@@ -77,6 +83,43 @@ class SignupView(PublicAPIView):
             # 중복 검사와 저장 사이에 같은 이메일/닉네임으로 동시에 가입한 경우 (DB unique 제약이 최종 방어선)
             raise serializers.ValidationError({'email': ['이미 가입된 이메일이거나 사용 중인 닉네임이에요.']})
         return Response(SignupResponseSerializer(user).data, status=status.HTTP_201_CREATED)
+
+
+class LoginView(PublicAPIView):
+    """POST /api/v1/accounts/login/ — 이메일·비밀번호로 로그인, JWT 발급"""
+
+    throttle_classes = [LoginThrottle]
+
+    @extend_schema(
+        request=LoginSerializer,
+        responses={200: LoginResponseSerializer, 401: ErrorSerializer},
+        tags=['accounts'],
+    )
+    def post(self, request):
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        # authenticate()는 없는 이메일이어도 비밀번호 해싱을 한 번 돌려 응답 시간 차이를 줄이고,
+        # 비활성(is_active=False) 회원도 None을 준다
+        user = authenticate(request, **serializer.validated_data)
+        if user is None:
+            # 이메일이 없는지 비밀번호가 틀렸는지 구분하지 않는다 (가입 여부 노출 방지)
+            return Response(
+                {'code': 'INVALID_CREDENTIALS', 'message': '이메일 또는 비밀번호가 올바르지 않아요.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+                headers={'WWW-Authenticate': self.get_authenticate_header(request)},
+            )
+
+        refresh = RefreshToken.for_user(user)
+        # 직접 토큰을 만들면 simplejwt의 UPDATE_LAST_LOGIN이 적용되지 않으므로 여기서 갱신
+        update_last_login(None, user)
+        return Response(
+            {
+                'accessToken': str(refresh.access_token),
+                'refreshToken': str(refresh),
+                'user': UserSummarySerializer(user, context={'request': request}).data,
+            }
+        )
 
 
 class CheckEmailView(PublicAPIView):

@@ -11,7 +11,7 @@ User = get_user_model()
 class UserModelTests(TestCase):
     def test_create_user_with_email(self):
         user = User.objects.create_user(email='Baker@Example.COM', password='pw-12345!', nickname='도연')
-        self.assertEqual(user.email, 'Baker@example.com')  # 도메인 부분 소문자화
+        self.assertEqual(user.email, 'baker@example.com')  # 회원가입·로그인과 같이 전체 소문자화
         self.assertTrue(user.check_password('pw-12345!'))
         self.assertFalse(user.is_staff)
         self.assertFalse(hasattr(user, 'username') and user.username)
@@ -186,3 +186,80 @@ class CheckDuplicateTests(TestCase):
         codes = [self.client.get(url, {'nickname': f'n{i}'}).status_code for i in range(31)]
         self.assertEqual(codes[:30], [200] * 30)
         self.assertEqual(codes[30], 429)
+
+
+class LoginTests(TestCase):
+    url = reverse('accounts:login')
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.user = User.objects.create_user(email='baker@example.com', password='oven-note-2026', nickname='도연')
+
+    def login(self, email='baker@example.com', password='oven-note-2026', **kwargs):
+        return self.client.post(self.url, {'email': email, 'password': password}, format='json', **kwargs)
+
+    def test_login_success(self):
+        res = self.login()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(set(res.data), {'accessToken', 'refreshToken', 'user'})
+        self.assertEqual(res.data['user'], {'userId': self.user.id, 'nickname': '도연', 'profileImageUrl': None})
+
+        # 발급한 access 토큰으로 인증되고, refresh 토큰으로 재발급된다
+        self.assertEqual(RefreshToken(res.data['refreshToken'])['user_id'], str(self.user.id))
+        refreshed = self.client.post(
+            reverse('accounts:token_refresh'), {'refreshToken': res.data['refreshToken']}, format='json'
+        )
+        self.assertEqual(refreshed.status_code, 200)
+
+    def test_updates_last_login(self):
+        self.assertIsNone(self.user.last_login)
+        self.login()
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
+    def test_email_is_case_insensitive(self):
+        self.assertEqual(self.login(email='  Baker@EXAMPLE.com ').status_code, 200)
+
+    def test_wrong_password_and_unknown_email_look_the_same(self):
+        wrong_pw = self.login(password='wrong-password')
+        unknown = self.login(email='nobody@example.com')
+        for res in (wrong_pw, unknown):
+            self.assertEqual(res.status_code, 401)
+            self.assertEqual(res.data['code'], 'INVALID_CREDENTIALS')
+            self.assertIn('WWW-Authenticate', res)
+        self.assertEqual(wrong_pw.data, unknown.data)
+
+    def test_inactive_user_cannot_login(self):
+        self.user.is_active = False
+        self.user.save()
+        self.assertEqual(self.login().status_code, 401)
+
+    def test_validation_errors(self):
+        res = self.client.post(self.url, {'email': 'not-an-email'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('email', res.data)
+        self.assertIn('password', res.data)
+
+    def test_password_is_not_trimmed(self):
+        self.assertEqual(self.login(password=' oven-note-2026 ').status_code, 401)
+
+    def test_stale_access_header_does_not_block_login(self):
+        res = self.login(HTTP_AUTHORIZATION='Bearer expired.or.broken')
+        self.assertEqual(res.status_code, 200)
+
+    def test_profile_image_is_absolute_url(self):
+        self.user.profile_image = 'profiles/me.png'
+        self.user.save()
+        res = self.login()
+        self.assertEqual(res.data['user']['profileImageUrl'], 'http://testserver/media/profiles/me.png')
+
+    def test_superuser_created_with_uppercase_can_login(self):
+        User.objects.create_superuser(email='Admin@Example.com', password='admin-pass-2026', nickname='관리자')
+        self.assertEqual(self.login(email='admin@example.com', password='admin-pass-2026').status_code, 200)
+
+    def test_login_is_throttled(self):
+        # 요청 제한은 입력 검증보다 먼저 적용되므로 빈 요청으로 확인 (10/min)
+        codes = [self.client.post(self.url, {}, format='json').status_code for _ in range(11)]
+        self.assertEqual(codes[:10], [400] * 10)
+        self.assertEqual(codes[10], 429)

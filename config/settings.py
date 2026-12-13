@@ -159,6 +159,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'check_duplicate': '30/min',
         'signup': '20/hour',
+        'login': '10/min',
     },
 }
 

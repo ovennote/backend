@@ -7,6 +7,16 @@ class UserManager(BaseUserManager):
 
     use_in_migrations = True
 
+    @classmethod
+    def normalize_email(cls, email):
+        # Django 기본은 도메인만 소문자로 바꾼다. 회원가입·로그인과 같은 규칙(전체 소문자)으로 통일해
+        # createsuperuser로 만든 계정도 같은 방식으로 저장되게 한다 (OVENOTE-46)
+        return (email or '').strip().lower()
+
+    def get_by_natural_key(self, email):
+        # 로그인(authenticate)·관리자 로그인 조회는 대소문자 무시
+        return self.get(email__iexact=email)
+
     def _create_user(self, email, password, **extra_fields):
         if not email:
             raise ValueError('이메일은 필수입니다.')

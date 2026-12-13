@@ -8,3 +8,8 @@ class CheckDuplicateThrottle(AnonRateThrottle):
 
 class SignupThrottle(AnonRateThrottle):
     scope = 'signup'
+
+
+# 비밀번호 무차별 대입 방지 (IP 기준)
+class LoginThrottle(AnonRateThrottle):
+    scope = 'login'
