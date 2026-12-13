@@ -18,8 +18,8 @@ class TokenRefreshResponseSerializer(serializers.Serializer):
 
 
 def normalize_email(value):
-    # 대소문자만 다른 이메일로 중복 가입되지 않도록 전체를 소문자로 통일 (로그인도 같은 규칙)
-    return value.strip().lower()
+    # 대소문자만 다른 이메일로 중복 가입되지 않도록 전체를 소문자로 통일 (로그인·UserManager도 같은 규칙)
+    return User.objects.normalize_email(value)
 
 
 class SignupSerializer(serializers.Serializer):
@@ -68,3 +68,35 @@ class CheckNicknameQuerySerializer(serializers.Serializer):
 
 class AvailabilitySerializer(serializers.Serializer):
     available = serializers.BooleanField()
+
+
+# ---- 로그인 (OVENOTE-46) ----
+
+
+class LoginSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_email(self, value):
+        return normalize_email(value)
+
+
+class UserSummarySerializer(serializers.Serializer):
+    """화면 상단·작성자 표시에 쓰는 최소 회원 정보. request가 context에 있으면 사진은 절대 URL."""
+
+    userId = serializers.IntegerField(source='id')
+    nickname = serializers.CharField()
+    profileImageUrl = serializers.ImageField(source='profile_image', use_url=True, allow_null=True)
+
+
+class LoginResponseSerializer(serializers.Serializer):
+    accessToken = serializers.CharField()
+    refreshToken = serializers.CharField()
+    user = UserSummarySerializer()
+
+
+class ErrorSerializer(serializers.Serializer):
+    """API 명세 0장 공통 에러 형식"""
+
+    code = serializers.CharField()
+    message = serializers.CharField()
