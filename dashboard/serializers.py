@@ -1,0 +1,64 @@
+"""대시보드 응답 형식 (스키마 문서용). 값은 views에서 dict로 만든다."""
+from rest_framework import serializers
+
+from bakings.serializers import MenuBriefSerializer
+
+
+class DashboardQuerySerializer(serializers.Serializer):
+    pageId = serializers.IntegerField(required=False, min_value=1)
+
+
+class DashboardStatsSerializer(serializers.Serializer):
+    pageCount = serializers.IntegerField(help_text='내 베이킹 페이지 수')
+    versionCount = serializers.IntegerField(help_text='누적 버전 수 (비공개 포함)')
+    overcomeCount = serializers.IntegerField(help_text='극복 완료 페이지 수 (별 5개 버전이 있는 페이지)')
+    versionsThisMonth = serializers.IntegerField(help_text='이번 달에 쓴 버전 수 (KST)')
+    versionsLastMonth = serializers.IntegerField(help_text='지난달에 쓴 버전 수 (KST)')
+
+
+class DashboardPageSerializer(serializers.Serializer):
+    pageId = serializers.IntegerField()
+    title = serializers.CharField()
+    menu = MenuBriefSerializer()
+    status = serializers.CharField()
+    versionCount = serializers.IntegerField()
+    overcome = serializers.BooleanField()
+    lastBakedAt = serializers.DateTimeField(help_text='마지막 버전 작성 시각, 버전이 없으면 페이지 생성 시각')
+
+
+class RatingPointSerializer(serializers.Serializer):
+    versionId = serializers.IntegerField()
+    versionNo = serializers.IntegerField()
+    rating = serializers.IntegerField(allow_null=True)
+
+
+class IngredientValueSerializer(serializers.Serializer):
+    amount = serializers.FloatField(allow_null=True)
+    unit = serializers.CharField(allow_blank=True)
+    delta = serializers.FloatField(allow_null=True, help_text='바로 앞 버전 대비 증감 (단위가 같을 때만)')
+
+
+class IngredientRowSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    values = IngredientValueSerializer(many=True, allow_null=True,
+                                       help_text='versionNos와 같은 순서. 그 버전에 없는 재료는 null')
+
+
+class IngredientChangesSerializer(serializers.Serializer):
+    versionNos = serializers.ListField(child=serializers.IntegerField())
+    rows = IngredientRowSerializer(many=True)
+
+
+class DashboardFocusSerializer(serializers.Serializer):
+    pageId = serializers.IntegerField()
+    title = serializers.CharField()
+    menu = MenuBriefSerializer()
+    goal = serializers.CharField(allow_blank=True)
+    ratings = RatingPointSerializer(many=True, help_text='목표 달성도 그래프 (사용자 별점)')
+    ingredientChanges = IngredientChangesSerializer()
+
+
+class DashboardSerializer(serializers.Serializer):
+    stats = DashboardStatsSerializer()
+    pages = DashboardPageSerializer(many=True)
+    focus = DashboardFocusSerializer(allow_null=True, help_text='그래프·배합표를 보여 줄 페이지. 페이지가 없으면 null')
