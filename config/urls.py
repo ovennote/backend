@@ -7,6 +7,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 api_v1 = [
     path('accounts/', include('accounts.urls')),
     path('users/', include('accounts.user_urls')),
+    path('', include('bakings.urls')),
 ]
 
 urlpatterns = [
