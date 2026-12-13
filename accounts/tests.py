@@ -263,3 +263,69 @@ class LoginTests(TestCase):
         codes = [self.client.post(self.url, {}, format='json').status_code for _ in range(11)]
         self.assertEqual(codes[:10], [400] * 10)
         self.assertEqual(codes[10], 429)
+
+
+class LogoutTests(TestCase):
+    url = reverse('accounts:logout')
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.user = User.objects.create_user(email='baker@example.com', password='oven-note-2026', nickname='도연')
+        self.refresh = RefreshToken.for_user(self.user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {self.refresh.access_token}')
+
+    def logout(self, token):
+        return self.client.post(self.url, {'refreshToken': str(token)}, format='json')
+
+    def refresh_with(self, token):
+        return APIClient().post(reverse('accounts:token_refresh'), {'refreshToken': str(token)}, format='json')
+
+    def test_logout_revokes_refresh_token(self):
+        self.assertEqual(self.refresh_with(self.refresh).status_code, 200)
+        res = self.logout(self.refresh)
+        self.assertEqual(res.status_code, 204)
+        self.assertEqual(self.refresh_with(self.refresh).status_code, 401)
+
+    def test_requires_login(self):
+        res = APIClient().post(self.url, {'refreshToken': str(self.refresh)}, format='json')
+        self.assertEqual(res.status_code, 401)
+
+    def test_logout_twice_is_ok(self):
+        self.assertEqual(self.logout(self.refresh).status_code, 204)
+        self.assertEqual(self.logout(self.refresh).status_code, 204)
+
+    def test_expired_refresh_token_is_ok(self):
+        from datetime import timedelta
+
+        expired = RefreshToken.for_user(self.user)
+        expired.set_exp(lifetime=-timedelta(seconds=1))
+        self.assertEqual(self.logout(expired).status_code, 204)
+
+    def test_broken_token_is_400(self):
+        res = self.logout('not.a.token')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.data['code'], 'INVALID_TOKEN')
+
+    def test_access_token_is_not_accepted_as_refresh(self):
+        res = self.logout(self.refresh.access_token)
+        self.assertEqual(res.status_code, 400)
+
+    def test_missing_token_is_400(self):
+        res = self.client.post(self.url, {}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('refreshToken', res.data)
+
+    def test_cannot_revoke_someone_elses_token(self):
+        other = User.objects.create_user(email='other@example.com', password='oven-note-2026', nickname='다른사람')
+        others_refresh = RefreshToken.for_user(other)
+        res = self.logout(others_refresh)
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.data['code'], 'TOKEN_OWNER_MISMATCH')
+        self.assertEqual(self.refresh_with(others_refresh).status_code, 200)
+
+    def test_other_sessions_stay_logged_in(self):
+        # 다른 기기에서 로그인한 세션(다른 refresh 토큰)은 영향 없음
+        other_device = RefreshToken.for_user(self.user)
+        self.logout(self.refresh)
+        self.assertEqual(self.refresh_with(other_device).status_code, 200)
