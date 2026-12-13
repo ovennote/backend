@@ -81,3 +81,108 @@ class SchemaTests(TestCase):
     def test_swagger_schema_builds(self):
         res = APIClient().get('/api/schema/')
         self.assertEqual(res.status_code, 200)
+
+
+# ---- 회원가입 · 중복 확인 (OVENOTE-45) ----
+
+from unittest import mock  # noqa: E402
+
+from django.core.cache import cache  # noqa: E402
+
+
+class SignupTests(TestCase):
+    url = reverse('accounts:signup')
+
+    def setUp(self):
+        cache.clear()  # 요청 제한 카운터 초기화
+        self.client = APIClient()
+
+    def payload(self, **overrides):
+        return {'email': 'baker@example.com', 'password': 'macaron-1234', 'nickname': '도연', **overrides}
+
+    def test_signup_creates_user(self):
+        res = self.client.post(self.url, self.payload(), format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(set(res.data), {'userId', 'email', 'nickname'})
+        user = User.objects.get(pk=res.data['userId'])
+        self.assertTrue(user.check_password('macaron-1234'))
+        self.assertNotIn('password', res.data)
+
+    def test_email_is_lowercased(self):
+        res = self.client.post(self.url, self.payload(email='  Baker@Example.COM '), format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data['email'], 'baker@example.com')
+
+    def test_duplicate_email_case_insensitive(self):
+        User.objects.create_user(email='baker@example.com', password='x', nickname='기존')
+        res = self.client.post(self.url, self.payload(email='BAKER@example.com'), format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('email', res.data)
+
+    def test_duplicate_nickname(self):
+        User.objects.create_user(email='other@example.com', password='x', nickname='도연')
+        res = self.client.post(self.url, self.payload(nickname=' 도연 '), format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('nickname', res.data)
+
+    def test_weak_passwords_rejected_with_field_error(self):
+        for weak in ['short1', '12345678', 'password', 'baker@example.com']:
+            with self.subTest(password=weak):
+                res = self.client.post(self.url, self.payload(password=weak), format='json')
+                self.assertEqual(res.status_code, 400)
+                self.assertIn('password', res.data)
+        self.assertFalse(User.objects.exists())
+
+    def test_required_fields_and_nickname_length(self):
+        res = self.client.post(self.url, {}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(set(res.data), {'email', 'password', 'nickname'})
+        res = self.client.post(self.url, self.payload(nickname='가' * 21), format='json')
+        self.assertIn('nickname', res.data)
+
+    def test_stale_token_header_does_not_block_signup(self):
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer expired.or.garbage')
+        res = self.client.post(self.url, self.payload(), format='json')
+        self.assertEqual(res.status_code, 201)
+
+    def test_race_condition_integrity_error_becomes_400(self):
+        # 검증은 통과했지만 저장 직전에 다른 요청이 같은 이메일로 가입한 상황
+        with mock.patch('accounts.serializers.SignupSerializer.create', side_effect=IntegrityError):
+            res = self.client.post(self.url, self.payload(), format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('email', res.data)
+
+    def test_signup_is_throttled(self):
+        # 요청 제한은 입력 검증보다 먼저 적용되므로 빈 요청도 횟수에 포함된다 (20/hour)
+        codes = [self.client.post(self.url, {}, format='json').status_code for _ in range(21)]
+        self.assertEqual(codes[:20], [400] * 20)
+        self.assertEqual(codes[20], 429)
+
+
+class CheckDuplicateTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        User.objects.create_user(email='baker@example.com', password='x', nickname='도연')
+
+    def test_check_email(self):
+        url = reverse('accounts:check_email')
+        self.assertEqual(self.client.get(url, {'email': 'new@example.com'}).data, {'available': True})
+        self.assertEqual(self.client.get(url, {'email': 'BAKER@example.com'}).data, {'available': False})
+
+    def test_check_email_requires_valid_email(self):
+        url = reverse('accounts:check_email')
+        self.assertEqual(self.client.get(url).status_code, 400)
+        self.assertEqual(self.client.get(url, {'email': 'nope'}).status_code, 400)
+
+    def test_check_nickname(self):
+        url = reverse('accounts:check_nickname')
+        self.assertEqual(self.client.get(url, {'nickname': '새닉네임'}).data, {'available': True})
+        self.assertEqual(self.client.get(url, {'nickname': ' 도연 '}).data, {'available': False})
+        self.assertEqual(self.client.get(url).status_code, 400)
+
+    def test_check_is_throttled(self):
+        url = reverse('accounts:check_nickname')
+        codes = [self.client.get(url, {'nickname': f'n{i}'}).status_code for i in range(31)]
+        self.assertEqual(codes[:30], [200] * 30)
+        self.assertEqual(codes[30], 429)

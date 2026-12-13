@@ -155,6 +155,11 @@ REST_FRAMEWORK = {
         'django_filters.rest_framework.DjangoFilterBackend',
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # 뷰에서 throttle_classes로 지정한 API에만 적용되는 IP당 요청 제한
+    'DEFAULT_THROTTLE_RATES': {
+        'check_duplicate': '30/min',
+        'signup': '20/hour',
+    },
 }
 
 SIMPLE_JWT = {
