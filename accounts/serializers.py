@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -104,3 +106,75 @@ class ErrorSerializer(serializers.Serializer):
 
     code = serializers.CharField()
     message = serializers.CharField()
+
+
+# ---- 내 정보 / 프로필 (OVENOTE-48) ----
+
+
+class MeSerializer(serializers.Serializer):
+    """GET·PATCH /users/me/ 응답"""
+
+    userId = serializers.IntegerField(source='id')
+    email = serializers.EmailField()
+    nickname = serializers.CharField()
+    profileImageUrl = serializers.ImageField(source='profile_image', use_url=True, allow_null=True)
+    bio = serializers.CharField()
+    followerCount = serializers.SerializerMethodField()
+    followingCount = serializers.SerializerMethodField()
+
+    # 팔로우(OVENOTE-49) 모델이 생기면 실제 개수로 바꾼다. 응답 형식은 명세대로 미리 맞춰 둔다
+    def get_followerCount(self, user) -> int:
+        return 0
+
+    def get_followingCount(self, user) -> int:
+        return 0
+
+
+class MeUpdateSerializer(serializers.Serializer):
+    """PATCH /users/me/ — 보낸 항목만 바꾼다. 이메일은 바꿀 수 없다."""
+
+    nickname = serializers.CharField(max_length=20, required=False)
+    bio = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+    def validate_nickname(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('닉네임을 입력해 주세요.')
+        taken = User.objects.filter(nickname__iexact=value).exclude(pk=self.instance.pk).exists()
+        if taken:
+            raise serializers.ValidationError('이미 사용 중인 닉네임이에요.')
+        return value
+
+    def validate_bio(self, value):
+        return value.strip()
+
+    def update(self, user, validated_data):
+        for field, value in validated_data.items():
+            setattr(user, field, value)
+        user.save(update_fields=list(validated_data) or None)
+        return user
+
+
+PROFILE_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+PROFILE_IMAGE_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'}
+
+
+class ProfileImageSerializer(serializers.Serializer):
+    """POST /users/me/profile-image/ (multipart `image`)"""
+
+    image = serializers.ImageField()
+
+    def validate_image(self, file):
+        if file.size > PROFILE_IMAGE_MAX_BYTES:
+            raise serializers.ValidationError('사진은 5MB 이하로 올려 주세요.')
+        # 확장자·Content-Type은 바꿔서 보낼 수 있으므로 Pillow가 실제로 읽은 형식으로 판단
+        fmt = getattr(getattr(file, 'image', None), 'format', None)
+        if fmt not in PROFILE_IMAGE_FORMATS:
+            raise serializers.ValidationError('JPG, PNG, WEBP 사진만 올릴 수 있어요.')
+        # 원래 파일명은 개인 정보가 담길 수 있어 버리고 임의 이름으로 저장
+        file.name = f'{uuid.uuid4().hex}.{PROFILE_IMAGE_FORMATS[fmt]}'
+        return file
+
+
+class ProfileImageResponseSerializer(serializers.Serializer):
+    profileImageUrl = serializers.CharField()

@@ -329,3 +329,158 @@ class LogoutTests(TestCase):
         other_device = RefreshToken.for_user(self.user)
         self.logout(self.refresh)
         self.assertEqual(self.refresh_with(other_device).status_code, 200)
+
+
+# ---- 내 정보 / 프로필 (OVENOTE-48) ----
+
+import io  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+
+from django.core.files.uploadedfile import SimpleUploadedFile  # noqa: E402
+from django.test import override_settings  # noqa: E402
+from PIL import Image  # noqa: E402
+
+
+def make_image(fmt='PNG', size=(10, 10), name='me.png'):
+    buf = io.BytesIO()
+    Image.new('RGB', size, (255, 220, 118)).save(buf, format=fmt)
+    return SimpleUploadedFile(name, buf.getvalue(), content_type=f'image/{fmt.lower()}')
+
+
+class MeTests(TestCase):
+    url = reverse('users:me')
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = User.objects.create_user(email='baker@example.com', password='oven-note-2026', nickname='도연')
+        self.client.force_authenticate(self.user)
+
+    def test_requires_login(self):
+        self.assertEqual(APIClient().get(self.url).status_code, 401)
+
+    def test_get_me(self):
+        res = self.client.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            res.data,
+            {
+                'userId': self.user.id,
+                'email': 'baker@example.com',
+                'nickname': '도연',
+                'profileImageUrl': None,
+                'bio': '',
+                'followerCount': 0,
+                'followingCount': 0,
+            },
+        )
+
+    def test_patch_nickname_and_bio(self):
+        res = self.client.patch(self.url, {'nickname': ' 치치 ', 'bio': ' 마카롱 연구 중 '}, format='json')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['nickname'], '치치')
+        self.assertEqual(res.data['bio'], '마카롱 연구 중')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.nickname, '치치')
+
+    def test_patch_only_sent_fields(self):
+        self.user.bio = '그대로'
+        self.user.save()
+        res = self.client.patch(self.url, {'nickname': '새이름'}, format='json')
+        self.assertEqual(res.data['bio'], '그대로')
+
+    def test_email_cannot_be_changed(self):
+        self.client.patch(self.url, {'email': 'other@example.com'}, format='json')
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, 'baker@example.com')
+
+    def test_keep_own_nickname_with_different_case(self):
+        self.user.nickname = 'Baker'
+        self.user.save()
+        res = self.client.patch(self.url, {'nickname': 'baker'}, format='json')
+        self.assertEqual(res.status_code, 200)
+
+    def test_duplicate_nickname(self):
+        User.objects.create_user(email='other@example.com', password='oven-note-2026', nickname='치치')
+        res = self.client.patch(self.url, {'nickname': '치치'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('nickname', res.data)
+
+    def test_validation(self):
+        self.assertEqual(self.client.patch(self.url, {'nickname': '   '}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(self.url, {'nickname': 'x' * 21}, format='json').status_code, 400)
+        self.assertEqual(self.client.patch(self.url, {'bio': 'x' * 201}, format='json').status_code, 400)
+
+
+class ProfileImageTests(TestCase):
+    url = reverse('users:profile_image')
+
+    def setUp(self):
+        self.media = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=self.media)
+        self.override.enable()
+        self.client = APIClient()
+        self.user = User.objects.create_user(email='baker@example.com', password='oven-note-2026', nickname='도연')
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        self.override.disable()
+        shutil.rmtree(self.media, ignore_errors=True)
+
+    def upload(self, file):
+        return self.client.post(self.url, {'image': file}, format='multipart')
+
+    def test_upload(self):
+        res = self.upload(make_image(name='내 얼굴 사진.png'))
+        self.assertEqual(res.status_code, 200)
+        self.user.refresh_from_db()
+        name = self.user.profile_image.name
+        self.assertTrue(name.startswith('profiles/') and name.endswith('.png'))
+        self.assertNotIn('얼굴', name)  # 원래 파일명은 저장하지 않음
+        self.assertEqual(res.data['profileImageUrl'], f'http://testserver/media/{name}')
+        # 내 정보 조회에도 반영
+        self.assertEqual(self.client.get(reverse('users:me')).data['profileImageUrl'], res.data['profileImageUrl'])
+
+    def test_format_is_detected_from_content(self):
+        # 확장자가 .png여도 실제 JPEG면 .jpg로 저장
+        res = self.upload(make_image(fmt='JPEG', name='photo.png'))
+        self.assertEqual(res.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.profile_image.name.endswith('.jpg'))
+
+    def test_replacing_deletes_old_file(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.upload(make_image())
+        self.user.refresh_from_db()
+        old = self.user.profile_image.name
+        with self.captureOnCommitCallbacks(execute=True):
+            self.upload(make_image(fmt='WEBP', name='new.webp'))
+        self.user.refresh_from_db()
+        storage = self.user.profile_image.storage
+        self.assertFalse(storage.exists(old))
+        self.assertTrue(storage.exists(self.user.profile_image.name))
+
+    def test_rejects_non_image(self):
+        fake = SimpleUploadedFile('evil.png', b'not an image', content_type='image/png')
+        res = self.upload(fake)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('image', res.data)
+
+    def test_rejects_unsupported_format(self):
+        res = self.upload(make_image(fmt='GIF', name='a.gif'))
+        self.assertEqual(res.status_code, 400)
+
+    def test_rejects_large_file(self):
+        import accounts.serializers as s
+
+        original = s.PROFILE_IMAGE_MAX_BYTES
+        s.PROFILE_IMAGE_MAX_BYTES = 10
+        try:
+            res = self.upload(make_image())
+        finally:
+            s.PROFILE_IMAGE_MAX_BYTES = original
+        self.assertEqual(res.status_code, 400)
+
+    def test_requires_file_and_login(self):
+        self.assertEqual(self.client.post(self.url, {}, format='multipart').status_code, 400)
+        self.assertEqual(APIClient().post(self.url, {'image': make_image()}, format='multipart').status_code, 401)

@@ -3,6 +3,7 @@ from django.contrib.auth.models import update_last_login
 from django.db import IntegrityError, transaction
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -20,6 +21,10 @@ from .serializers import (
     LoginResponseSerializer,
     LoginSerializer,
     LogoutRequestSerializer,
+    MeSerializer,
+    MeUpdateSerializer,
+    ProfileImageResponseSerializer,
+    ProfileImageSerializer,
     SignupResponseSerializer,
     SignupSerializer,
     TokenRefreshRequestSerializer,
@@ -208,3 +213,52 @@ class CheckNicknameView(PublicAPIView):
         query.is_valid(raise_exception=True)
         nickname = query.validated_data['nickname'].strip()
         return Response({'available': not User.objects.filter(nickname__iexact=nickname).exists()})
+
+
+# ---- 내 정보 / 프로필 (OVENOTE-48) ----
+
+
+class MeView(APIView):
+    """GET·PATCH /api/v1/users/me/ — 내 정보 조회·수정"""
+
+    @extend_schema(responses=MeSerializer, tags=['users'])
+    def get(self, request):
+        return Response(MeSerializer(request.user, context={'request': request}).data)
+
+    @extend_schema(request=MeUpdateSerializer, responses=MeSerializer, tags=['users'])
+    def patch(self, request):
+        serializer = MeUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                user = serializer.save()
+        except IntegrityError:
+            # 중복 검사와 저장 사이에 같은 닉네임을 먼저 가져간 경우
+            raise serializers.ValidationError({'nickname': ['이미 사용 중인 닉네임이에요.']})
+        return Response(MeSerializer(user, context={'request': request}).data)
+
+
+class ProfileImageView(APIView):
+    """POST /api/v1/users/me/profile-image/ — 프로필 사진 업로드(교체)"""
+
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        request={'multipart/form-data': ProfileImageSerializer},
+        responses=ProfileImageResponseSerializer,
+        tags=['users'],
+    )
+    def post(self, request):
+        serializer = ProfileImageSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        user = request.user
+        old = user.profile_image.name if user.profile_image else ''
+        user.profile_image = serializer.validated_data['image']
+        user.save(update_fields=['profile_image'])
+        # 예전 사진 파일은 지운다(교체할 때마다 media에 쌓이지 않게). DB 저장이 끝난 뒤에만
+        if old and old != user.profile_image.name:
+            transaction.on_commit(lambda: user.profile_image.storage.delete(old))
+
+        url = request.build_absolute_uri(user.profile_image.url)
+        return Response({'profileImageUrl': url})
