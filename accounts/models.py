@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
+from django.db.models import F, Q
 
 
 class UserManager(BaseUserManager):
@@ -85,3 +86,25 @@ class OvenProfile(models.Model):
 
     def __str__(self):
         return f'{self.user.nickname}의 오븐'
+
+
+class Follow(models.Model):
+    """팔로우 (ERD 수정안 3. Follow). 같은 사람을 두 번, 자기 자신을 팔로우할 수 없다."""
+
+    follower = models.ForeignKey(User, on_delete=models.CASCADE, related_name='following_links',
+                                 verbose_name='팔로우하는 사람')
+    following = models.ForeignKey(User, on_delete=models.CASCADE, related_name='follower_links',
+                                  verbose_name='팔로우받는 사람')
+    created_at = models.DateTimeField('팔로우한 날', auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = '팔로우'
+        verbose_name_plural = '팔로우'
+        constraints = [
+            models.UniqueConstraint(fields=['follower', 'following'], name='uniq_follow'),
+            models.CheckConstraint(condition=~Q(follower=F('following')), name='no_self_follow'),
+        ]
+
+    def __str__(self):
+        return f'{self.follower_id} → {self.following_id}'

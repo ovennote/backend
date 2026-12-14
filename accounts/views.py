@@ -1,6 +1,7 @@
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.models import update_last_login
 from django.db import IntegrityError, transaction
+from django.db.models import Exists, F, OuterRef, Value
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import serializers, status
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -13,11 +14,16 @@ from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from config.pagination import ListPagination
+
 from .serializers import (
     AvailabilitySerializer,
     CheckEmailQuerySerializer,
     CheckNicknameQuerySerializer,
     ErrorSerializer,
+    FollowListSerializer,
+    FollowStateSerializer,
+    FollowUserSerializer,
     LoginResponseSerializer,
     LoginSerializer,
     LogoutRequestSerializer,
@@ -33,7 +39,7 @@ from .serializers import (
     UserSummarySerializer,
     normalize_email,
 )
-from .models import OvenProfile
+from .models import Follow, OvenProfile
 from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle
 
 User = get_user_model()
@@ -284,3 +290,131 @@ class MyOvenView(APIView):
         serializer.is_valid(raise_exception=True)
         oven, _ = OvenProfile.objects.update_or_create(user=request.user, defaults=serializer.validated_data)
         return Response(OvenProfileSerializer(oven).data)
+
+
+# ---- 팔로우 (OVENOTE-49, API 명세 2장) ----
+
+USER_NOT_FOUND = {'code': 'USER_NOT_FOUND', 'message': '회원을 찾을 수 없어요.'}
+CANNOT_FOLLOW_SELF = {'code': 'CANNOT_FOLLOW_SELF', 'message': '나 자신은 팔로우할 수 없어요.'}
+
+
+def _active_user(user_id):
+    return User.objects.filter(pk=user_id, is_active=True).first()
+
+
+def follow_state(target, viewer):
+    return {
+        'isFollowing': bool(
+            viewer.is_authenticated and Follow.objects.filter(follower=viewer, following=target).exists()
+        ),
+        'followerCount': Follow.objects.filter(following=target, follower__is_active=True).count(),
+        'followingCount': Follow.objects.filter(follower=target, following__is_active=True).count(),
+    }
+
+
+class UserFollowView(APIView):
+    """GET·POST·DELETE /api/v1/users/{userId}/follow/ — 팔로우 상태·팔로우·언팔로우
+
+    두 번 눌러도 에러 없이 지금 상태를 돌려준다(하트·북마크와 같은 규칙). 새로 팔로우했을 때만 201.
+    """
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return super().get_permissions()
+
+    @extend_schema(responses={200: FollowStateSerializer, 404: ErrorSerializer}, tags=['follow'])
+    def get(self, request, user_id):
+        target = _active_user(user_id)
+        if target is None:
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return Response(follow_state(target, request.user))
+
+    @extend_schema(
+        request=None,
+        responses={200: FollowStateSerializer, 201: FollowStateSerializer, 400: ErrorSerializer, 404: ErrorSerializer},
+        tags=['follow'],
+    )
+    def post(self, request, user_id):
+        target = _active_user(user_id)
+        if target is None:
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if target.pk == request.user.pk:
+            return Response(CANNOT_FOLLOW_SELF, status=status.HTTP_400_BAD_REQUEST)
+        created = False
+        try:
+            with transaction.atomic():
+                _, created = Follow.objects.get_or_create(follower=request.user, following=target)
+        except IntegrityError:  # 동시에 두 번 눌린 경우: 이미 팔로우
+            pass
+        code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        return Response(follow_state(target, request.user), status=code)
+
+    @extend_schema(request=None, responses={200: FollowStateSerializer, 404: ErrorSerializer}, tags=['follow'])
+    def delete(self, request, user_id):
+        target = _active_user(user_id)
+        if target is None:
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        Follow.objects.filter(follower=request.user, following=target).delete()
+        return Response(follow_state(target, request.user))
+
+
+class _FollowListView(APIView):
+    """팔로워·팔로잉 목록 공통. 최근에 팔로우한 순, 탈퇴(비활성) 회원은 뺀다."""
+
+    permission_classes = [AllowAny]
+    def people(self, target):
+        raise NotImplementedError
+
+    def get(self, request, user_id):
+        target = _active_user(user_id)
+        if target is None:
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        viewer = request.user
+        if viewer.is_authenticated:
+            is_following = Exists(Follow.objects.filter(follower=viewer, following=OuterRef('pk')))
+        else:
+            is_following = Value(False)
+        users = self.people(target).filter(is_active=True).annotate(is_following=is_following)
+        paginator = ListPagination()
+        page = paginator.paginate_queryset(users, request, view=self)
+        data = FollowUserSerializer(page, many=True, context={'request': request}).data
+        return paginator.get_paginated_response(data)
+
+
+_FOLLOW_LIST_PARAMS = [
+    OpenApiParameter('page', int, required=False),
+    OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+]
+
+
+class UserFollowerListView(_FollowListView):
+    """GET /api/v1/users/{userId}/followers/ — 이 사람을 팔로우하는 사람들"""
+
+    def people(self, target):
+        return (
+            User.objects.filter(following_links__following=target)
+            .annotate(followed_at=F('following_links__created_at'))
+            .order_by('-followed_at', '-id')
+        )
+
+    @extend_schema(parameters=_FOLLOW_LIST_PARAMS, responses={200: FollowListSerializer, 404: ErrorSerializer},
+                   tags=['follow'])
+    def get(self, request, user_id):
+        return super().get(request, user_id)
+
+
+class UserFollowingListView(_FollowListView):
+    """GET /api/v1/users/{userId}/followings/ — 이 사람이 팔로우하는 사람들"""
+
+    def people(self, target):
+        return (
+            User.objects.filter(follower_links__follower=target)
+            .annotate(followed_at=F('follower_links__created_at'))
+            .order_by('-followed_at', '-id')
+        )
+
+    @extend_schema(parameters=_FOLLOW_LIST_PARAMS, responses={200: FollowListSerializer, 404: ErrorSerializer},
+                   tags=['follow'])
+    def get(self, request, user_id):
+        return super().get(request, user_id)

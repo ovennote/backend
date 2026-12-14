@@ -122,12 +122,12 @@ class MeSerializer(serializers.Serializer):
     followerCount = serializers.SerializerMethodField()
     followingCount = serializers.SerializerMethodField()
 
-    # 팔로우(OVENOTE-49) 모델이 생기면 실제 개수로 바꾼다. 응답 형식은 명세대로 미리 맞춰 둔다
+    # 탈퇴(비활성) 회원은 세지 않는다 (팔로우 목록·상태 API와 같은 기준)
     def get_followerCount(self, user) -> int:
-        return 0
+        return user.follower_links.filter(follower__is_active=True).count()
 
     def get_followingCount(self, user) -> int:
-        return 0
+        return user.following_links.filter(following__is_active=True).count()
 
 
 class MeUpdateSerializer(serializers.Serializer):
@@ -204,3 +204,23 @@ class OvenProfileSerializer(serializers.Serializer):
 
     def validate_memo(self, value):
         return value.strip()
+
+
+# ---- 팔로우 (OVENOTE-49, API 명세 2장) ----
+
+
+class FollowStateSerializer(serializers.Serializer):
+    isFollowing = serializers.BooleanField(help_text='로그인한 내가 이 사람을 팔로우하는지 (비로그인이면 false)')
+    followerCount = serializers.IntegerField()
+    followingCount = serializers.IntegerField()
+
+
+class FollowUserSerializer(UserSummarySerializer):
+    isFollowing = serializers.BooleanField(source='is_following', help_text='로그인한 내가 이 사람을 팔로우하는지')
+
+
+class FollowListSerializer(serializers.Serializer):
+    items = FollowUserSerializer(many=True)
+    page = serializers.IntegerField()
+    size = serializers.IntegerField()
+    total = serializers.IntegerField()
