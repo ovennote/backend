@@ -19,6 +19,8 @@ class AIAnalysis(models.Model):
     is_guess = models.BooleanField('추정', default=False)
     # RAG로 찾은 참고자료 본문 목록
     sources = models.JSONField('참고자료', default=list, blank=True)
+    # 같은 실패를 극복한 글 [{versionId, similarity}] 스냅샷 (OVENOTE-119, ai/recommendations.py)
+    recommendations = models.JSONField('극복 글 추천', default=list, blank=True)
     # 분석 입력값(레시피·굽기·환경·목표·증상·추가 정보·사진) 해시. 지금 글과 다르면 analysisStale
     content_hash = models.CharField('입력 해시', max_length=64)
     model = models.CharField('모델', max_length=50, blank=True)

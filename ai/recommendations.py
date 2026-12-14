@@ -1,0 +1,126 @@
+"""같은 실패를 극복한 글 추천 (OVENOTE-119, API 명세 8-1 recommendations · AI 설계안 ⑦)
+
+분석 결과(result)를 저장할 때 같이 계산해 AIAnalysis.recommendations에 스냅샷으로 남긴다. LLM·임베딩은 쓰지 않는다.
+
+후보: 같은 메뉴 · 증상 태그가 하나 이상 겹침 · 공개 버전 · 남의 페이지 · 극복 완료 페이지(공개 버전 중 별 5개가 있음)
+점수: 증상 태그 겹침(자카드) 70% + 증상 설명 글자 2-gram 유사도 30% → 0~1
+      설계안은 '증상 서술 임베딩 유사도'인데, 버전 글 임베딩 저장소("나도 같은 실패" 검색, API 명세 11장)가
+      아직 없어서 글자 유사도로 대신한다. 11장이 생기면 _text_similarity만 바꾸면 된다.
+결과: 페이지당 가장 비슷한 버전 1개씩, 점수 높은 순 상위 3개
+
+저장은 {versionId, similarity}만 하고, 보여 줄 때(hydrate) 지금도 공개인 글만 최신 정보로 채운다.
+→ 추천된 글이 나중에 비공개·삭제돼도 남의 비공개 글이 새어 나가지 않는다.
+"""
+import logging
+
+from django.db.models import Exists, OuterRef
+
+from bakings.models import Version
+
+logger = logging.getLogger(__name__)
+
+MAX_RECOMMENDATIONS = 3
+CANDIDATE_LIMIT = 300  # 후보를 너무 많이 읽지 않게 최근 글부터 이만큼만 본다
+TAG_WEIGHT = 0.7
+TEXT_WEIGHT = 0.3
+
+
+def _overcome_page_q():
+    """페이지에 별 5개 공개 버전이 있다(극복 완료 배지, API 명세 13장)."""
+    return Exists(Version.objects.filter(page=OuterRef('page'), is_public=True, rating=5))
+
+
+def _bigrams(text: str) -> set[str]:
+    chars = ''.join(text.split())  # 띄어쓰기 차이는 무시
+    return {chars[i:i + 2] for i in range(len(chars) - 1)} if len(chars) > 1 else {chars} - {''}
+
+
+def _jaccard(a: set, b: set) -> float:
+    return len(a & b) / len(a | b) if a and b else 0.0
+
+
+def _text_similarity(a: str, b: str) -> float:
+    return _jaccard(_bigrams(a), _bigrams(b))
+
+
+def find_recommendations(version) -> list[dict]:
+    """[{versionId, similarity}] 최대 3개. 증상 태그가 없으면 빈 목록."""
+    tag_ids = {t.id for t in version.symptoms.all()}
+    if not tag_ids:
+        return []
+
+    candidates = (
+        Version.objects.filter(is_public=True, page__menu_id=version.page.menu_id, symptoms__in=tag_ids)
+        .exclude(page__user_id=version.page.user_id)
+        .filter(_overcome_page_q())
+        .distinct()
+        .order_by('-created_at', '-id')
+        .prefetch_related('symptoms')[:CANDIDATE_LIMIT]
+    )
+
+    best_per_page = {}
+    for candidate in candidates:
+        tags = {t.id for t in candidate.symptoms.all()}
+        score = TAG_WEIGHT * _jaccard(tag_ids, tags) + TEXT_WEIGHT * _text_similarity(
+            version.symptom_text, candidate.symptom_text,
+        )
+        current = best_per_page.get(candidate.page_id)
+        if current is None or score > current[0]:
+            best_per_page[candidate.page_id] = (score, candidate.id)
+
+    ranked = sorted(best_per_page.values(), key=lambda item: (-item[0], -item[1]))
+    return [{'versionId': vid, 'similarity': round(score, 2)} for score, vid in ranked[:MAX_RECOMMENDATIONS]]
+
+
+def safe_find_recommendations(version) -> list[dict]:
+    """추천이 실패해도 분석 저장은 계속한다(추천은 덤)."""
+    try:
+        return find_recommendations(version)
+    except Exception:  # noqa: BLE001 — 어떤 오류든 분석 결과를 막지 않는다
+        logger.exception('극복 글 추천 계산 실패(version=%s)', version.pk)
+        return []
+
+
+def hydrate_recommendations(snapshot) -> list[dict]:
+    """저장된 [{versionId, similarity}] → 화면용 카드 정보. 지금 공개가 아닌 글은 뺀다."""
+    if not isinstance(snapshot, list):
+        return []
+    scores = {}
+    for item in snapshot:
+        if isinstance(item, dict) and isinstance(item.get('versionId'), int):
+            scores.setdefault(item['versionId'], float(item.get('similarity') or 0))
+    if not scores:
+        return []
+
+    versions = {
+        v.id: v
+        for v in Version.objects.filter(pk__in=scores, is_public=True, page__user__is_active=True)
+        .select_related('page__menu', 'page__user')
+        .prefetch_related('symptoms')
+    }
+    # 극복한 버전 = 그 페이지의 공개 별 5개 버전 중 가장 먼저 쓴 것
+    solved = {}
+    for page_id, version_id in (
+        Version.objects.filter(page_id__in={v.page_id for v in versions.values()}, is_public=True, rating=5)
+        .order_by('version_no', 'id')
+        .values_list('page_id', 'id')
+    ):
+        solved.setdefault(page_id, version_id)
+
+    items = []
+    for version_id, similarity in scores.items():
+        v = versions.get(version_id)
+        if v is None or v.page_id not in solved:  # 비공개·삭제됐거나 더는 극복 완료가 아님
+            continue
+        items.append({
+            'versionId': v.id,
+            'versionNo': v.version_no,
+            'pageId': v.page_id,
+            'pageTitle': v.page.title,
+            'authorNickname': v.page.user.nickname,
+            'menuName': v.page.menu.name,
+            'symptoms': [t.name for t in v.symptoms.all()],
+            'similarity': similarity,
+            'solvedInVersionId': solved[v.page_id],
+        })
+    return items
