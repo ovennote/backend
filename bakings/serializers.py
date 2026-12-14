@@ -135,10 +135,13 @@ class PageDetailSerializer(PageSummarySerializer):
     forkedFrom = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     comparison = serializers.SerializerMethodField()
+    isBookmarked = serializers.SerializerMethodField()
+    bookmarkCount = serializers.SerializerMethodField()
 
     class Meta(PageSummarySerializer.Meta):
         fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
-                  'forkedFrom', 'overcomeBadge', 'versions', 'comparison', 'createdAt', 'updatedAt']
+                  'forkedFrom', 'overcomeBadge', 'versions', 'comparison',
+                  'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
     # 포크·비교 분석 모델 전까지 고정값
     @extend_schema_field(OpenApiTypes.OBJECT)
@@ -152,6 +155,17 @@ class PageDetailSerializer(PageSummarySerializer):
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_comparison(self, obj):
         return None
+
+    # 북마크(community.Bookmark, OVENOTE-36). 로그인 안 했거나 내 페이지면 false
+    def get_isBookmarked(self, obj) -> bool:
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated or user.id == obj.user_id:
+            return False
+        return obj.bookmarks.filter(user=user).exists()
+
+    def get_bookmarkCount(self, obj) -> int:
+        return obj.bookmarks.count()
 
 
 # ---- 버전 게시글 (OVENOTE-17) ----
