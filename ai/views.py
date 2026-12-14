@@ -13,6 +13,7 @@ from bakings.models import Version
 from bakings.views import NOT_VERSION_OWNER, VERSION_NOT_FOUND
 
 from .models import AIAnalysis
+from .recommendations import safe_find_recommendations
 from .runner import AnalysisFailed, append_answers, content_hash, guess_from_question, run_analysis
 from .serializers import (
     AnalysisAnswersSerializer,
@@ -77,6 +78,7 @@ def _save(version, outcome, current_hash):
             'improvements': outcome['improvements'],
             'is_guess': outcome['is_guess'],
             'sources': outcome['sources'],
+            'recommendations': safe_find_recommendations(version),
             'content_hash': current_hash,
             'model': outcome['model'],
             'prompt_version': outcome['prompt_version'],

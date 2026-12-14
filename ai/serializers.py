@@ -2,6 +2,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import AIAnalysis
+from .recommendations import hydrate_recommendations
 
 SOURCE_TITLE_LENGTH = 40
 
@@ -12,11 +13,17 @@ class AnalysisSourceSerializer(serializers.Serializer):
 
 
 class AnalysisRecommendationSerializer(serializers.Serializer):
-    versionId = serializers.IntegerField()
+    """같은 실패를 극복한 공개 글 (OVENOTE-119)"""
+
+    versionId = serializers.IntegerField(help_text='비슷한 실패를 적은 버전')
+    versionNo = serializers.IntegerField()
     pageId = serializers.IntegerField()
+    pageTitle = serializers.CharField()
     authorNickname = serializers.CharField()
     menuName = serializers.CharField()
-    similarity = serializers.FloatField()
+    symptoms = serializers.ListField(child=serializers.CharField())
+    similarity = serializers.FloatField(help_text='0~1. 증상 태그 겹침 70% + 증상 설명 글자 유사도 30%')
+    solvedInVersionId = serializers.IntegerField(help_text='그 페이지에서 별 5개로 극복한 버전')
 
 
 def _source_items(sources):
@@ -58,10 +65,10 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     def get_sources(self, obj):
         return _source_items(obj.sources)
 
-    # 같은 실패를 극복한 글 추천은 OVENOTE-119(극복 글 추천 API)에서 채운다
+    # 저장된 스냅샷을 지금도 공개인 글만 최신 정보로 채운다 (OVENOTE-119)
     @extend_schema_field(AnalysisRecommendationSerializer(many=True))
     def get_recommendations(self, obj):
-        return []
+        return hydrate_recommendations(obj.recommendations)
 
 
 class AnalysisQuestionSerializer(serializers.Serializer):
