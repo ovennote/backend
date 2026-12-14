@@ -47,7 +47,7 @@ WEATHER_UNAVAILABLE = {
 
 
 def _page_queryset():
-    return BakingPage.objects.select_related('menu', 'user')
+    return BakingPage.objects.select_related('menu', 'user', 'base_recipe')
 
 
 class MenuListView(PublicAPIView):

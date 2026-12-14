@@ -8,6 +8,7 @@ from rest_framework import serializers
 from accounts.serializers import UserSummarySerializer
 from ai.runner import content_hash
 from ai.serializers import AnalysisResultSerializer
+from recipes.models import Recipe
 
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
 
@@ -50,14 +51,18 @@ class MenuBriefSerializer(serializers.Serializer):
 
 
 class PageWriteSerializer(serializers.ModelSerializer):
-    """POST /pages/ (menuId·title 필수), PATCH /pages/{id}/ (menuId는 못 바꿈)"""
+    """POST /pages/ (menuId·title 필수, baseRecipeId 선택), PATCH /pages/{id}/ (menuId·baseRecipeId는 못 바꿈)"""
 
     menuId = serializers.PrimaryKeyRelatedField(source='menu', queryset=Menu.objects.all())
+    # '시작할 레시피' (OVENOTE-143). 고른 메뉴의 레시피이거나 메뉴가 없는 레시피(TheMealDB 일부)만 된다
+    baseRecipeId = serializers.PrimaryKeyRelatedField(
+        source='base_recipe', queryset=Recipe.objects.all(), required=False, allow_null=True,
+    )
     coverImageUrl = serializers.URLField(source='cover_image_url', required=False, allow_blank=True, max_length=200)
 
     class Meta:
         model = BakingPage
-        fields = ['menuId', 'title', 'coverImageUrl', 'goal', 'status']
+        fields = ['menuId', 'baseRecipeId', 'title', 'coverImageUrl', 'goal', 'status']
         extra_kwargs = {
             'goal': {'required': False},
             'status': {'required': False},
@@ -66,8 +71,16 @@ class PageWriteSerializer(serializers.ModelSerializer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if self.instance is not None:
-            # 버전의 증상 태그가 메뉴에 묶여 있어 만든 뒤에는 메뉴를 바꾸지 않는다
+            # 버전의 증상 태그가 메뉴에 묶여 있어 만든 뒤에는 메뉴를 바꾸지 않는다.
+            # 시작한 레시피도 '어디서 시작했나' 기록이라 만들 때만 정한다
             self.fields.pop('menuId')
+            self.fields.pop('baseRecipeId')
+
+    def validate(self, attrs):
+        recipe, menu = attrs.get('base_recipe'), attrs.get('menu')
+        if recipe is not None and menu is not None and recipe.menu_id not in (None, menu.id):
+            raise serializers.ValidationError({'baseRecipeId': ['고른 메뉴의 레시피가 아니에요.']})
+        return attrs
 
     def validate_title(self, value):
         value = value.strip()
@@ -142,10 +155,24 @@ class PageSummarySerializer(serializers.ModelSerializer):
         return cache[obj.pk]
 
 
+class BaseRecipeSerializer(serializers.ModelSerializer):
+    """PageDetail.baseRecipe — 어떤 레시피로 시작했는지와 출처(NF07)"""
+
+    recipeId = serializers.IntegerField(source='id')
+    sourceType = serializers.ChoiceField(source='source_type', choices=Recipe.SourceType.choices)
+    sourceName = serializers.CharField(source='source_name')
+    sourceUrl = serializers.CharField(source='source_url')
+
+    class Meta:
+        model = Recipe
+        fields = ['recipeId', 'title', 'sourceType', 'sourceName', 'sourceUrl']
+
+
 class PageDetailSerializer(PageSummarySerializer):
     """POST·GET·PATCH /pages/{id}/ 응답 (API 명세 5장 PageDetail)"""
 
     author = UserSummarySerializer(source='user')
+    baseRecipe = BaseRecipeSerializer(source='base_recipe', allow_null=True, read_only=True)
     forkedFrom = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
     comparison = serializers.SerializerMethodField()
@@ -154,7 +181,7 @@ class PageDetailSerializer(PageSummarySerializer):
 
     class Meta(PageSummarySerializer.Meta):
         fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
-                  'forkedFrom', 'overcomeBadge', 'versions', 'comparison',
+                  'baseRecipe', 'forkedFrom', 'overcomeBadge', 'versions', 'comparison',
                   'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
     # 포크·비교 분석 모델 전까지 고정값

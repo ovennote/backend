@@ -813,3 +813,82 @@ class WeatherApiTests(TestCase):
             codes = [self.client.get(self.url).status_code for _ in range(31)]
         self.assertEqual(codes[:30], [200] * 30)
         self.assertEqual(codes[30], 429)
+
+
+# ---- 시작할 레시피 (OVENOTE-143) ----
+
+from recipes.models import Recipe  # noqa: E402
+
+
+class PageBaseRecipeTests(TestCase):
+    def setUp(self):
+        self.menu = Menu.objects.create(name='마카롱', category='제과')
+        self.other_menu = Menu.objects.create(name='식빵', category='제빵')
+        self.user = User.objects.create_user(email='a@example.com', password='pw', nickname='도연')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.recipe = Recipe.objects.create(
+            menu=self.menu, title='우유 마카롱', source_type='youtube', source_name='한세 HANSE',
+            source_url='https://www.youtube.com/watch?v=abc',
+        )
+        self.no_menu = Recipe.objects.create(
+            menu=None, title='Pavlova', source_type='themealdb', source_name='TheMealDB',
+            source_url='https://www.themealdb.com/meal/1',
+        )
+        self.bread = Recipe.objects.create(menu=self.other_menu, title='기본 식빵', source_type='seed',
+                                           source_name='팀 직접 입력')
+
+    def create(self, **body):
+        return self.client.post(reverse('bakings:page-create'),
+                                {'menuId': self.menu.pk, 'title': '도전기', **body}, format='json')
+
+    def test_create_with_base_recipe(self):
+        res = self.create(baseRecipeId=self.recipe.pk)
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(BakingPage.objects.get().base_recipe, self.recipe)
+        self.assertEqual(res.data['baseRecipe'], {
+            'recipeId': self.recipe.pk, 'title': '우유 마카롱', 'sourceType': 'youtube',
+            'sourceName': '한세 HANSE', 'sourceUrl': 'https://www.youtube.com/watch?v=abc',
+        })
+        # 상세 조회에도 그대로 나온다
+        detail = self.client.get(reverse('bakings:page-detail', args=[res.data['pageId']]))
+        self.assertEqual(detail.data['baseRecipe']['recipeId'], self.recipe.pk)
+
+    def test_create_without_base_recipe(self):
+        for body in ({}, {'baseRecipeId': None}):
+            with self.subTest(body=body):
+                res = self.create(**body)
+                self.assertEqual(res.status_code, 201)
+                self.assertIsNone(res.data['baseRecipe'])
+
+    def test_recipe_without_menu_fits_any_menu(self):
+        # TheMealDB처럼 메뉴가 안 맞춰진 레시피는 어느 메뉴로든 시작할 수 있다
+        res = self.create(baseRecipeId=self.no_menu.pk)
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data['baseRecipe']['sourceName'], 'TheMealDB')
+
+    def test_create_rejects_bad_recipe(self):
+        for recipe_id in (self.bread.pk, 9999, 'abc'):
+            with self.subTest(recipe_id=recipe_id):
+                res = self.create(baseRecipeId=recipe_id)
+                self.assertEqual(res.status_code, 400)
+                self.assertIn('baseRecipeId', res.data)
+        self.assertEqual(self.create(baseRecipeId=self.bread.pk).data['baseRecipeId'], ['고른 메뉴의 레시피가 아니에요.'])
+        self.assertFalse(BakingPage.objects.exists())
+
+    def test_patch_cannot_change_base_recipe(self):
+        page = BakingPage.objects.create(user=self.user, menu=self.menu, title='도전기', base_recipe=self.recipe)
+        url = reverse('bakings:page-detail', args=[page.pk])
+        res = self.client.patch(url, {'baseRecipeId': self.no_menu.pk, 'title': '새 제목'}, format='json')
+        self.assertEqual(res.status_code, 200)
+        page.refresh_from_db()
+        self.assertEqual(page.title, '새 제목')
+        self.assertEqual(page.base_recipe, self.recipe)
+
+    def test_deleted_recipe_keeps_page(self):
+        page = BakingPage.objects.create(user=self.user, menu=self.menu, title='도전기', base_recipe=self.recipe)
+        self.recipe.delete()
+        page.refresh_from_db()
+        self.assertIsNone(page.base_recipe)
+        res = self.client.get(reverse('bakings:page-detail', args=[page.pk]))
+        self.assertIsNone(res.data['baseRecipe'])
