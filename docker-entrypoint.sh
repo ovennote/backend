@@ -4,6 +4,7 @@ set -e
 
 python manage.py migrate --noinput
 python manage.py load_menus
+python manage.py load_recipes
 python manage.py collectstatic --noinput
 
 exec "$@"

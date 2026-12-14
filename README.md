@@ -23,7 +23,7 @@ ovenote/
    docker compose up -d --build
    ```
 
-   컨테이너가 뜰 때마다 `migrate` → `load_menus` → `collectstatic`을 자동으로 해요.
+   컨테이너가 뜰 때마다 `migrate` → `load_menus` → `load_recipes` → `collectstatic`을 자동으로 해요.
 3. 접속: `http://localhost:8080` (API 문서는 `/api/docs/`)
 
 ### 구성
