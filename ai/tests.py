@@ -1,11 +1,16 @@
 import shutil
 import tempfile
+from datetime import timedelta
+from decimal import Decimal
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import chromadb
 from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
@@ -13,8 +18,10 @@ from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 from .services.analysis import (
     AnalysisFormatError, analyze_version, build_analysis_input, get_oven_offset, parse_analysis_result,
 )
+from .models import LlmUsage
 from .services import rag
-from .services.llm import LLMError, chat_json
+from .services.llm import LLMError, chat_json, embed
+from .services.usage import calc_credits
 
 User = get_user_model()
 
@@ -126,6 +133,136 @@ class ChatJsonTests(TestCase):
                 chat_json('지시서', '주문서')
 
 
+class CalcCreditsTests(TestCase):
+    """크레딧 계산 (OVENOTE-39)."""
+
+    def test_known_model(self):
+        # 1000 × 0.0015 + 100 × 0.006 = 1.5 + 0.6
+        self.assertEqual(calc_credits('gpt-4o-mini', 1000, 100), Decimal('2.100'))
+
+    def test_unknown_model_is_zero(self):
+        with self.assertLogs('ai.services.usage', 'WARNING'):
+            self.assertEqual(calc_credits('처음 보는 모델', 1000, 100), 0)
+
+
+class RecordUsageTests(TestCase):
+    """AI 가계부 자동 기록 (OVENOTE-39). 가짜 GMS라 크레딧을 안 쓴다."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email='use@test.com', password='pw12345!', nickname='가계부')
+        self.client_mock = MagicMock()
+        patcher = patch('ai.services.llm.get_client', return_value=self.client_mock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def answer(self, content):
+        self.client_mock.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+            usage=SimpleNamespace(prompt_tokens=1000, completion_tokens=100),
+        )
+
+    def chat(self, **kwargs):
+        return chat_json('지시서', '주문서', model='gpt-4o-mini', account=self.user, **kwargs)
+
+    def test_result_is_recorded(self):
+        self.answer('{"type": "result"}')
+        self.chat()
+        row = LlmUsage.objects.get()  # 딱 1줄
+        self.assertEqual((row.user, row.feature, row.model), (self.user, 'analysis', 'gpt-4o-mini'))
+        self.assertEqual((row.input_tokens, row.output_tokens, row.credits), (1000, 100, Decimal('2.100')))
+
+    def test_question_is_counted_separately(self):
+        self.answer('{"type": "question"}')
+        self.chat()
+        self.assertEqual(LlmUsage.objects.get().feature, 'question')
+
+    def test_other_feature_keeps_its_name(self):
+        self.answer('{"type": "question"}')
+        self.chat(feature='chat')
+        self.assertEqual(LlmUsage.objects.get().feature, 'chat')
+
+    def test_broken_answer_is_still_recorded(self):  # 답이 엉망이어도 크레딧은 나갔다
+        self.answer('그냥 글')
+        with self.assertRaises(LLMError):
+            self.chat()
+        self.assertEqual(LlmUsage.objects.get().credits, Decimal('2.100'))
+
+    def test_network_error_is_not_recorded(self):  # 답을 못 받았으면 적을 것이 없다
+        self.client_mock.chat.completions.create.side_effect = OSError('끊김')
+        with self.assertRaises(LLMError):
+            self.chat()
+        self.assertEqual(LlmUsage.objects.count(), 0)
+
+    def test_embed_is_recorded(self):
+        self.client_mock.embeddings.create.return_value = SimpleNamespace(
+            data=[SimpleNamespace(embedding=[1, 0])], usage=SimpleNamespace(prompt_tokens=50))
+        with patch.dict('os.environ', {'GMS_EMBED_MODEL': 'text-embedding-3-small'}):
+            self.assertEqual(embed('마카롱', account=self.user), [1, 0])
+        row = LlmUsage.objects.get()
+        self.assertEqual((row.user, row.feature, row.input_tokens, row.output_tokens), (self.user, 'embed', 50, 0))
+        self.assertEqual(row.credits, Decimal('0.010'))
+
+    def test_record_failure_does_not_stop_analysis(self):
+        self.answer('{"type": "result"}')
+        with patch('ai.services.usage.LlmUsage.objects.create', side_effect=RuntimeError('DB 고장')), \
+                self.assertLogs('ai.services.usage', 'WARNING'):
+            data, _ = self.chat()
+        self.assertEqual(data, {'type': 'result'})
+
+
+class LlmUsageCommandTests(TestCase):
+    """가계부 보기 명령 (OVENOTE-39)."""
+
+    def add(self, feature, credits, days_ago=0):
+        row = LlmUsage.objects.create(feature=feature, model='gpt-4o-mini', input_tokens=1000, output_tokens=100,
+                                      credits=Decimal(credits))
+        # created_at은 저장할 때 자동으로 '지금'이 되므로, 옛날 기록은 나중에 바꿔 적는다
+        LlmUsage.objects.filter(pk=row.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+
+    def run_command(self, *args):
+        out = StringIO()
+        call_command('llm_usage', *args, stdout=out)
+        return out.getvalue()
+
+    def table(self, text, title):
+        """[title] 표의 줄들을 {'실패 분석': ['2', '2,000', ...]} 모양으로."""
+        block = text.split(f'[{title}', 1)[1].split('\n\n', 1)[0]
+        rows = {}
+        for row in block.splitlines()[1:]:
+            parts = row.rsplit(None, 4)
+            if len(parts) == 5:
+                rows[parts[0]] = parts[1:]
+        return rows
+
+    def test_no_record(self):
+        self.assertEqual(self.run_command().strip(), '아직 기록이 없어요')
+
+    def test_sums_by_feature(self):
+        self.add('analysis', '4.2')
+        self.add('analysis', '3.8', days_ago=10)
+        self.add('question', '2')
+        text = self.run_command('--budget', '100')
+        today, total = self.table(text, '오늘'), self.table(text, '전체')
+        self.assertEqual(today['실패 분석'], ['1', '1,000', '100', '4.200'])   # 10일 전 것은 빠진다
+        self.assertEqual(today['합계'], ['2', '2,000', '200', '6.200'])
+        self.assertEqual(total['실패 분석'], ['2', '2,000', '200', '8.000'])
+        self.assertEqual(total['합계'], ['3', '3,000', '300', '10.000'])
+        self.assertIn('전체 사용 10.000 / 100 (10.00%)', text)
+
+    def test_days_filter(self):
+        self.add('chat', '1')
+        self.add('chat', '1', days_ago=2)  # 최근 3일 = 오늘, 어제, 그제
+        self.add('chat', '1', days_ago=3)  # 여기부터 빠진다
+        text = self.run_command('--days', '3')
+        self.assertEqual(self.table(text, '최근 3일')['챗봇'][0], '2')
+        self.assertEqual(self.table(text, '전체')['챗봇'][0], '3')
+        self.assertNotIn('[최근', self.run_command())  # --days를 안 쓰면 안 나온다
+
+    def test_bad_days(self):
+        with self.assertRaises(CommandError):
+            self.run_command('--days', '0')
+
+
 class RagTests(TestCase):
     """참고자료 검색. 진짜 벡터DB·GMS 대신 임시 벡터DB와 가짜 좌표를 쓴다."""
 
@@ -153,7 +290,7 @@ class RagTests(TestCase):
         with patch.dict('os.environ', {'CHROMA_DIR': self.tmp}), \
                 patch('ai.services.rag.embed', return_value=[1, 0]) as fake_embed:
             hits = rag.search_knowledge('마카롱 피에 없음', **kwargs)
-        fake_embed.assert_called_once_with('마카롱 피에 없음')
+        fake_embed.assert_called_once_with('마카롱 피에 없음', account=None)
         return hits
 
     def test_only_defect_docs_sorted_by_closeness(self):
@@ -201,7 +338,8 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         answer = {'type': 'result', 'cause': '머랭이 약했어요', 'improvements': ['머랭 3분 → 5분']}
         result, fake_search, fake_chat = self.run_analysis(answer)
         fake_search.assert_called_once_with('마카롱 피에 없음 피에가 안 생기고 속이 비었음', menu='마카롱',
-                                            pinned_ids=[f'seed::{self.tag.menu_id}::{self.tag.id}'])
+                                            pinned_ids=[f'seed::{self.tag.menu_id}::{self.tag.id}'], account=self.user)
+        self.assertEqual(fake_chat.call_args.kwargs['account'], self.user)  # 가계부에 글 주인이 적힌다
         system, user_msg = fake_chat.call_args.args
         self.assertIn('[역할]', system)                              # 지시서(prompts.py)
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다

@@ -16,6 +16,8 @@ from django.conf import settings
 from dotenv import dotenv_values
 from openai import DefaultHttpxClient, OpenAI
 
+from .usage import record_usage
+
 DEFAULT_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_EMBED_MODEL = "text-embedding-3-small"
@@ -53,10 +55,14 @@ def get_client() -> OpenAI:
     return _client
 
 
-def chat_json(system: str, user: str, model: str | None = None) -> tuple[dict, dict]:
+def chat_json(
+    system: str, user: str, model: str | None = None, *, feature: str = "analysis", account=None,
+) -> tuple[dict, dict]:
     """지시서(system) + 주문서(user)를 보내고 JSON 답을 받는다. tool calling 없이 1회 호출.
 
-    돌려주는 것: (AI 답 dict, 사용량 dict) — 사용량은 OVENOTE-39 비용 기록에 쓴다.
+    돌려주는 것: (AI 답 dict, 사용량 dict)
+    답을 받을 때마다 AI 가계부(LlmUsage)에 1줄 적는다 (OVENOTE-39).
+      feature = 무슨 일로 불렀나, account = 누가 썼나 (user는 '주문서 글'이라 이름을 다르게 지었다)
     """
     model = model or env("ANALYSIS_MODEL", DEFAULT_MODEL)
     try:
@@ -69,23 +75,29 @@ def chat_json(system: str, user: str, model: str | None = None) -> tuple[dict, d
     except Exception as e:  # 네트워크·키·크레딧 문제 모두 여기로
         raise LLMError(f"GMS 호출 실패: {e}") from e
 
-    try:
-        data = json.loads(res.choices[0].message.content)
-    except (TypeError, ValueError) as e:
-        raise LLMError("AI 답이 JSON이 아닙니다.") from e
-
     usage = {
         "model": model,
         "input_tokens": res.usage.prompt_tokens if res.usage else 0,
         "output_tokens": res.usage.completion_tokens if res.usage else 0,
     }
+    try:
+        data = json.loads(res.choices[0].message.content)
+    except (TypeError, ValueError, IndexError) as e:
+        record_usage(feature, **usage, account=account)  # 답이 엉망이어도 크레딧은 나갔으니 적는다
+        raise LLMError("AI 답이 JSON이 아닙니다.") from e
+
+    if feature == "analysis" and isinstance(data, dict) and data.get("type") == "question":
+        feature = "question"  # 분석하려다 되물은 것은 따로 센다
+    record_usage(feature, **usage, account=account)
     return data, usage
 
 
-def embed(text: str) -> list[float]:
+def embed(text: str, *, account=None) -> list[float]:
     """글을 '뜻 좌표'(숫자 1,536개)로 바꾼다. RAG 검색어용. 아주 싸지만 GMS 크레딧을 쓴다."""
+    model = env("GMS_EMBED_MODEL", DEFAULT_EMBED_MODEL)
     try:
-        res = get_client().embeddings.create(model=env("GMS_EMBED_MODEL", DEFAULT_EMBED_MODEL), input=[text])
+        res = get_client().embeddings.create(model=model, input=[text])
     except Exception as e:
         raise LLMError(f"GMS 임베딩 실패: {e}") from e
+    record_usage("embed", model, res.usage.prompt_tokens if res.usage else 0, 0, account=account)
     return res.data[0].embedding
