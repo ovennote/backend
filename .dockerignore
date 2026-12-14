@@ -1,0 +1,29 @@
+# 비밀값은 이미지에 넣지 않는다 — 실행할 때 docker-compose의 env_file로만 전달
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+*.pem
+*.key
+*.ppk
+
+# 로컬 상태 (DB·업로드는 volume에 따로 둔다)
+db.sqlite3
+*.sqlite3
+media/
+staticfiles/
+
+.git
+.gitignore
+venv/
+.venv/
+**/__pycache__
+**/*.py[cod]
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Dockerfile
+docker-compose*.yml
+.dockerignore
