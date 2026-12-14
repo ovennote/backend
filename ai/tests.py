@@ -1,6 +1,9 @@
+import shutil
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import chromadb
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
@@ -8,6 +11,7 @@ from accounts.models import OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 
 from .services.analysis import AnalysisFormatError, build_analysis_input, get_oven_offset, parse_analysis_result
+from .services import rag
 from .services.llm import LLMError, chat_json
 
 User = get_user_model()
@@ -114,3 +118,57 @@ class ChatJsonTests(TestCase):
         with patch('ai.services.llm.get_client', return_value=self.fake_client('그냥 글')):
             with self.assertRaises(LLMError):
                 chat_json('지시서', '주문서')
+
+
+class RagTests(TestCase):
+    """참고자료 검색. 진짜 벡터DB·GMS 대신 임시 벡터DB와 가짜 좌표를 쓴다."""
+
+    def setUp(self):
+        rag.get_collection.cache_clear()
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        col = chromadb.PersistentClient(path=self.tmp).create_collection(
+            rag.COLLECTION, metadata={'hnsw:space': 'cosine'})
+        # 좌표는 2칸짜리 장난감. 검색어 좌표는 [1, 0]으로 고정한다
+        col.add(
+            ids=['a', 'b', 'c', 'd'],
+            documents=['마카롱 피에 자료', '쿠키 퍼짐 자료', '식빵 자료(실패 아님)', '마카롱 꼬끄 갈라짐 자료'],
+            embeddings=[[1, 0.1], [1, 0], [1, 0], [0.2, 1]],
+            metadatas=[
+                {'menus': '마카롱', 'is_defect': True},
+                {'menus': '쿠키', 'is_defect': True},
+                {'menus': '식빵', 'is_defect': False},
+                {'menus': '마카롱', 'is_defect': True},
+            ],
+        )
+        rag.get_collection.cache_clear()
+
+    def search(self, **kwargs):
+        with patch.dict('os.environ', {'CHROMA_DIR': self.tmp}), \
+                patch('ai.services.rag.embed', return_value=[1, 0]) as fake_embed:
+            hits = rag.search_knowledge('마카롱 피에 없음', **kwargs)
+        fake_embed.assert_called_once_with('마카롱 피에 없음')
+        return hits
+
+    def test_only_defect_docs_sorted_by_closeness(self):
+        hits = self.search(k=3)
+        self.assertNotIn('식빵 자료(실패 아님)', hits)
+        self.assertEqual(hits[0], '쿠키 퍼짐 자료')  # 좌표가 똑같아 가장 가깝다
+
+    def test_menu_bonus(self):
+        hits = self.search(menu='마카롱', k=1)
+        self.assertEqual(hits, ['마카롱 피에 자료'])  # 살짝 멀어도 같은 메뉴 가산점으로 1등
+
+    def test_missing_db(self):
+        with patch.dict('os.environ', {'CHROMA_DIR': '/없는/폴더'}):
+            with self.assertRaises(rag.KnowledgeUnavailable):
+                rag.get_collection()
+
+    def test_build_query(self):
+        user = User.objects.create_user(email='q@test.com', password='pw12345!', nickname='q')
+        menu = Menu.objects.create(name='마카롱', category=Menu.Category.PASTRY)
+        tag = SymptomTag.objects.create(menu=menu, name='피에 없음', description='-')
+        page = BakingPage.objects.create(user=user, menu=menu, title='t')
+        v = Version.objects.create(page=page, version_no=1, oven_temp=150, bake_minutes=14, symptom_text='속이 빔')
+        VersionSymptom.objects.create(version=v, tag=tag)
+        self.assertEqual(rag.build_query(v), '마카롱 피에 없음 속이 빔')
