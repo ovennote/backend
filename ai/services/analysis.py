@@ -1,0 +1,95 @@
+"""버전 실패 분석 (OVENOTE-88).
+
+흐름: 버전 기록 → 주문서(글) 만들기 → 참고자료 검색(RAG) → GMS 1회 호출 → 결과 확인
+이 파일은 "AI에게 무엇을 보낼지, 받은 답이 맞는 모양인지"까지만 맡는다.
+DB 저장(AIAnalysis)과 API는 [BE] 이슈(OVENOTE-86, 90)에서 한다.
+"""
+
+
+def _ingredient_line(item) -> str:
+    """재료 1개를 '박력분 100g' 같은 글로. {name, amount, unit} 또는 문자열 둘 다 받는다."""
+    if isinstance(item, dict):
+        amount = item.get("amount", "")
+        unit = item.get("unit", "")
+        return f"{item.get('name', '')} {amount}{unit}".strip()
+    return str(item)
+
+
+def build_version_info(version) -> str:
+    """[버전 정보] 칸. 지시서 [입력]에 적은 순서 그대로 한 줄씩 쓴다."""
+    lines = [
+        f"메뉴: {version.page.menu.name}",
+        "재료: " + (", ".join(_ingredient_line(i) for i in version.ingredients) or "기록 없음"),
+    ]
+    if version.steps:
+        lines.append("과정:")
+        lines += [f"  {n}. {step}" for n, step in enumerate(version.steps, start=1)]
+    lines.append(f"굽기: {version.oven_temp}℃ (오븐 설정 온도), {version.bake_minutes}분")
+    if version.rest_minutes:
+        lines.append(f"{version.rest_type or '휴지'}: {version.rest_minutes}분")
+    if version.temperature is not None or version.humidity is not None:
+        temp = f"{version.temperature:g}℃" if version.temperature is not None else "모름"
+        hum = f"{version.humidity:g}%" if version.humidity is not None else "모름"
+        lines.append(f"기온·습도: {temp}, {hum}")
+    goal = version.goal or version.page.goal
+    if goal:
+        lines.append(f"목표: {goal}")
+    tags = [t.name for t in version.symptoms.all()]
+    lines.append("실패 증상 태그: " + (", ".join(tags) or "없음"))
+    lines.append(f"증상 설명: {version.symptom_text}")
+    if version.additional_info:
+        lines.append(f"추가 정보: {version.additional_info}")
+    return "\n".join(lines)
+
+
+def get_oven_offset(user) -> int:
+    """오븐 보정값(OVENOTE-66). 오븐 성향을 아직 안 적은 사람은 0."""
+    oven = getattr(user, "oven", None)  # OneToOne이 없으면 예외 대신 None
+    return oven.temp_offset if oven else 0
+
+
+def build_analysis_input(version, knowledge: list[str]) -> str:
+    """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
+    offset = get_oven_offset(version.page.user)
+    real = version.oven_temp + offset
+    refs = "\n".join(f"- {k}" for k in knowledge) or "- 관련 자료 없음"
+    return (
+        f"[버전 정보]\n{build_version_info(version)}\n\n"
+        f"[오븐 보정값]\n{offset:+d}℃ (설정 {version.oven_temp}℃ → 실제 약 {real}℃)\n\n"
+        f"[참고자료]\n{refs}"
+    )
+
+
+class AnalysisFormatError(Exception):
+    """AI 답이 지시서 [답변 형식]과 다를 때. 저장하면 화면이 깨지니 여기서 막는다."""
+
+
+def parse_analysis_result(data: dict) -> dict:
+    """AI 답 검사. 약속한 두 모양 중 하나면 깨끗하게 정리해서 돌려준다.
+
+    결과: {"type": "result", "cause": str, "improvements": [str, ...]}  (개선 0~2개, 규칙 2·8)
+    되묻기: {"type": "question", "question": str}
+    """
+    if not isinstance(data, dict):
+        raise AnalysisFormatError("답이 JSON 객체가 아닙니다.")
+    kind = data.get("type")
+
+    if kind == "result":
+        cause = data.get("cause")
+        improvements = data.get("improvements", [])
+        if not isinstance(cause, str) or not cause.strip():
+            raise AnalysisFormatError("cause가 비어 있습니다.")
+        if not isinstance(improvements, list) or not all(isinstance(i, str) for i in improvements):
+            raise AnalysisFormatError("improvements는 글자 목록이어야 합니다.")
+        improvements = [i.strip() for i in improvements if i.strip()]
+        if len(improvements) > 2:
+            raise AnalysisFormatError("개선 방법이 2개를 넘었습니다.")
+        return {"type": "result", "cause": cause.strip(), "improvements": improvements}
+
+    if kind == "question":
+        question = data.get("question")
+        if not isinstance(question, str) or not question.strip():
+            raise AnalysisFormatError("question이 비어 있습니다.")
+        return {"type": "question", "question": question.strip()}
+
+    raise AnalysisFormatError(f"알 수 없는 type: {kind!r}")
