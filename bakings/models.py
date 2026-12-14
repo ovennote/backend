@@ -63,7 +63,7 @@ class BakingPageQuerySet(models.QuerySet):
 class BakingPage(models.Model):
     """메뉴별 베이킹 시리즈. 안에 ver1, ver2… 버전 게시글이 쌓인다 — ERD 수정안 7. BakingPage
 
-    기본 레시피(base_recipe)·포크(forked_from_version) 필드는 Recipe·Version 모델이 생길 때 추가한다.
+    포크(forked_from_version) 필드는 포크 작업(OVENOTE-126) 때 추가한다.
     """
 
     class Status(models.TextChoices):
@@ -75,6 +75,11 @@ class BakingPage(models.Model):
     )
     # 버전의 증상 태그가 메뉴에 묶여 있어 메뉴는 지울 수 없게 막는다
     menu = models.ForeignKey(Menu, on_delete=models.PROTECT, related_name='pages', verbose_name='메뉴')
+    # '시작할 레시피'로 고른 기본 레시피 (OVENOTE-143). 레시피가 지워져도 페이지는 남긴다
+    base_recipe = models.ForeignKey(
+        'recipes.Recipe', on_delete=models.SET_NULL, null=True, blank=True, related_name='pages',
+        verbose_name='시작한 기본 레시피',
+    )
     title = models.CharField('제목', max_length=100)
     cover_image_url = models.URLField('커버 이미지 URL', blank=True)
     goal = models.CharField('목표', max_length=200, blank=True)
