@@ -57,3 +57,96 @@ class RecipeBookSerializer(serializers.Serializer):
 class BookmarkStateSerializer(serializers.Serializer):
     isBookmarked = serializers.BooleanField()
     bookmarkCount = serializers.IntegerField()
+
+
+# ---- 피드 · 하트 · 댓글 (OVENOTE-123, API 명세 10장) ----
+
+FEED_TYPES = ['all', 'following']
+FEED_SORTS = ['latest', 'popular']
+# '전체 메뉴'에서 이름 하나가 여러 메뉴의 태그 id로 펼쳐지므로 넉넉히
+MAX_SYMPTOM_FILTERS = 30
+
+
+class FeedQuerySerializer(serializers.Serializer):
+    type = serializers.ChoiceField(choices=FEED_TYPES, default='all', required=False)
+    sort = serializers.ChoiceField(choices=FEED_SORTS, default='latest', required=False)
+    menuId = serializers.IntegerField(min_value=1, required=False)
+    symptomIds = serializers.CharField(required=False, allow_blank=True)
+    q = serializers.CharField(required=False, allow_blank=True, max_length=50)
+
+    def validate_symptomIds(self, value):
+        """'3,5' → [3, 5]. 비어 있으면 필터 없음."""
+        parts = [p.strip() for p in value.split(',') if p.strip()]
+        try:
+            ids = sorted({int(p) for p in parts})
+        except ValueError:
+            raise serializers.ValidationError('증상 태그 id를 쉼표로 구분해 보내 주세요.')
+        if any(i < 1 for i in ids):
+            raise serializers.ValidationError('증상 태그 id를 쉼표로 구분해 보내 주세요.')
+        if len(ids) > MAX_SYMPTOM_FILTERS:
+            raise serializers.ValidationError(f'증상은 {MAX_SYMPTOM_FILTERS}개까지 고를 수 있어요.')
+        return ids
+
+    def validate_q(self, value):
+        return value.strip()
+
+
+class FeedItemSerializer(serializers.Serializer):
+    versionId = serializers.IntegerField()
+    pageId = serializers.IntegerField()
+    versionNo = serializers.IntegerField()
+    pageTitle = serializers.CharField()
+    menuId = serializers.IntegerField()
+    menuName = serializers.CharField()
+    author = UserSummarySerializer()
+    thumbnailUrl = serializers.CharField(allow_null=True)
+    symptoms = serializers.ListField(child=serializers.CharField(), help_text='증상 태그 이름(고른 순서)')
+    resultText = serializers.CharField(help_text='이 버전의 증상·결과 설명')
+    changes = RecipeChangeSerializer(many=True, help_text='같은 페이지의 바로 앞 공개 버전 대비 바뀐 값 (없으면 빈 목록)')
+    rating = serializers.IntegerField(allow_null=True)
+    likeCount = serializers.IntegerField()
+    commentCount = serializers.IntegerField()
+    isLiked = serializers.BooleanField()
+    isBookmarked = serializers.BooleanField(help_text='이 버전의 페이지를 저장했는지 (북마크는 페이지 단위)')
+    overcomeBadge = serializers.BooleanField(help_text='페이지의 공개 버전 중 별 5개가 있으면 true')
+    createdAt = serializers.DateTimeField()
+
+
+class FeedSerializer(serializers.Serializer):
+    items = FeedItemSerializer(many=True)
+    page = serializers.IntegerField()
+    size = serializers.IntegerField()
+    total = serializers.IntegerField()
+
+
+class LikeStateSerializer(serializers.Serializer):
+    isLiked = serializers.BooleanField()
+    likeCount = serializers.IntegerField()
+
+
+class CommentWriteSerializer(serializers.Serializer):
+    content = serializers.CharField(max_length=500, trim_whitespace=True, error_messages={
+        'blank': '댓글 내용을 적어 주세요.',
+        'max_length': '댓글은 500자까지 쓸 수 있어요.',
+    })
+
+
+class CommentSerializer(serializers.Serializer):
+    commentId = serializers.IntegerField(source='id')
+    versionId = serializers.IntegerField(source='version_id')
+    author = UserSummarySerializer(source='user')
+    content = serializers.CharField()
+    createdAt = serializers.DateTimeField(source='created_at')
+    updatedAt = serializers.DateTimeField(source='updated_at')
+    isMine = serializers.SerializerMethodField()
+
+    def get_isMine(self, obj) -> bool:
+        request = self.context.get('request')
+        return bool(request and request.user.is_authenticated and request.user.id == obj.user_id)
+
+
+class CommentListSerializer(serializers.Serializer):
+    items = CommentSerializer(many=True)
+    page = serializers.IntegerField()
+    size = serializers.IntegerField()
+    total = serializers.IntegerField()

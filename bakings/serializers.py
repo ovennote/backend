@@ -33,6 +33,17 @@ class SymptomSerializer(serializers.ModelSerializer):
         fields = ['symptomId', 'name', 'description']
 
 
+class SymptomWithMenuSerializer(serializers.ModelSerializer):
+    """GET /symptoms/ 항목 — 메뉴를 고르기 전 피드 증상 필터용"""
+
+    symptomId = serializers.IntegerField(source='id')
+    menuId = serializers.IntegerField(source='menu_id')
+
+    class Meta:
+        model = SymptomTag
+        fields = ['symptomId', 'menuId', 'name']
+
+
 class MenuBriefSerializer(serializers.Serializer):
     menuId = serializers.IntegerField(source='id')
     name = serializers.CharField()
@@ -389,15 +400,17 @@ class VersionDetailSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         return bool(request and request.user.is_authenticated and request.user.id == obj.page.user_id)
 
-    # 좋아요·댓글(community) 모델 전까지 고정값
     def get_likeCount(self, obj) -> int:
-        return 0
+        return obj.likes.count()
 
     def get_commentCount(self, obj) -> int:
-        return 0
+        return obj.comments.count()
 
     def get_isLiked(self, obj) -> bool:
-        return False
+        request = self.context.get('request')
+        if not (request and request.user.is_authenticated):
+            return False
+        return obj.likes.filter(user=request.user).exists()
 
     def _analysis(self, obj):
         try:

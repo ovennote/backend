@@ -1,29 +1,46 @@
-"""레시피북·북마크 (OVENOTE-36) — Figma v2 · book / 나만의 레시피북
+"""레시피북·북마크 (OVENOTE-36), 피드·하트·댓글 (OVENOTE-123)
 
 - 완성 레시피: 내 페이지 중 별 5개 버전이 있거나(극복 배지) 상태를 '완료'로 바꾼 것
 - 북마크: 내가 저장한 남의 페이지. 남에게 안 보이게 된 페이지(공개 버전 0개)는 목록·개수에서 빠진다
+- 피드: 남의 공개 버전을 한 장씩 (Figma v2 · explore "다른 오븐의 작은 시도들")
+- 하트·댓글: 버전 대상. 볼 수 없는 버전(남의 비공개)은 404로 존재를 숨긴다
 """
 from collections import defaultdict
 
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, Max, OuterRef, Q, Subquery
+from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value
 from django.db.models.functions import Coalesce
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
-from bakings.models import BakingPage, Version
+from bakings.models import BakingPage, Version, VersionPhoto, VersionSymptom
 from bakings.serializers import _photo_url
-from bakings.views import PAGE_NOT_FOUND
+from bakings.views import PAGE_NOT_FOUND, VERSION_NOT_FOUND
 from config.pagination import ListPagination
 
-from .models import Bookmark
+from .models import Bookmark, Comment, Like
 from .recipe_book import OVERCOME_RATING, pick_highlight, version_changes
-from .serializers import BookmarkStateSerializer, RecipeBookQuerySerializer, RecipeBookSerializer
+from .serializers import (
+    BookmarkStateSerializer,
+    CommentListSerializer,
+    CommentSerializer,
+    CommentWriteSerializer,
+    FeedQuerySerializer,
+    FeedSerializer,
+    LikeStateSerializer,
+    RecipeBookQuerySerializer,
+    RecipeBookSerializer,
+)
 
 OWN_PAGE_BOOKMARK = {'code': 'OWN_PAGE_BOOKMARK', 'message': '내 페이지는 북마크하지 않아도 레시피북에서 볼 수 있어요.'}
+AUTH_REQUIRED = {'code': 'AUTH_REQUIRED', 'message': '로그인하면 팔로우한 사람의 기록을 볼 수 있어요.'}
+COMMENT_NOT_FOUND = {'code': 'COMMENT_NOT_FOUND', 'message': '댓글을 찾을 수 없어요.'}
+NOT_COMMENT_OWNER = {'code': 'NOT_COMMENT_OWNER', 'message': '본인 댓글만 고치거나 지울 수 있어요.'}
 
 
 def completed_pages(user):
@@ -172,3 +189,256 @@ class PageBookmarkView(APIView):
             return Response(PAGE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
         Bookmark.objects.filter(user=request.user, page=page).delete()
         return self._state(page, False)
+
+
+# ---- 피드 · 하트 · 댓글 (OVENOTE-123, API 명세 10장) ----
+
+
+def _count_of(model):
+    """버전별 행 수. JOIN 두 개를 같이 세면 곱해지므로 서브쿼리로 센다."""
+    rows = model.objects.filter(version=OuterRef('pk')).order_by().values('version').annotate(n=Count('id'))
+    return Coalesce(Subquery(rows.values('n')[:1], output_field=IntegerField()), Value(0))
+
+
+def feed_queryset(user, *, scope='all', menu_id=None, symptom_ids=None, q='', sort='latest'):
+    """보는 사람 기준 피드. 남의 공개 버전만, 내 글은 빼고(Figma "다른 오븐의 작은 시도들")."""
+    qs = Version.objects.filter(is_public=True)
+    if user.is_authenticated:
+        qs = qs.exclude(page__user=user)
+    if scope == 'following':
+        # 팔로우(OVENOTE-49) 모델이 생기기 전까지는 팔로우한 사람이 없으므로 빈 목록
+        qs = qs.none()
+    if menu_id:
+        qs = qs.filter(page__menu_id=menu_id)
+    if symptom_ids:
+        qs = qs.filter(Exists(VersionSymptom.objects.filter(version=OuterRef('pk'), tag_id__in=symptom_ids)))
+    if q:
+        qs = qs.filter(
+            Q(page__title__icontains=q)
+            | Q(page__menu__name__icontains=q)
+            | Q(symptom_text__icontains=q)
+            | Exists(VersionSymptom.objects.filter(version=OuterRef('pk'), tag__name__icontains=q))
+        )
+
+    qs = qs.annotate(like_count=_count_of(Like), comment_count=_count_of(Comment))
+    if user.is_authenticated:
+        qs = qs.annotate(
+            is_liked=Exists(Like.objects.filter(version=OuterRef('pk'), user=user)),
+            is_bookmarked=Exists(Bookmark.objects.filter(page=OuterRef('page_id'), user=user)),
+        )
+    else:
+        qs = qs.annotate(is_liked=Value(False), is_bookmarked=Value(False))
+
+    order = ['-created_at', '-id'] if sort == 'latest' else ['-like_count', '-created_at', '-id']
+    return qs.select_related('page__menu', 'page__user').prefetch_related(
+        Prefetch('photos', queryset=VersionPhoto.objects.order_by('order', 'id')),
+        Prefetch('versionsymptom_set', queryset=VersionSymptom.objects.select_related('tag').order_by('id'),
+                 to_attr='symptom_links'),
+    ).order_by(*order)
+
+
+def _public_siblings(versions):
+    """카드에 나온 버전들의 페이지별 공개 버전(version_no 오름차순). 바뀐 점·극복 배지 계산용."""
+    grouped = defaultdict(list)
+    siblings = (
+        Version.objects.filter(page_id__in={v.page_id for v in versions}, is_public=True)
+        .only('id', 'page_id', 'version_no', 'rating', 'oven_temp', 'bake_minutes', 'rest_minutes',
+              'rest_type', 'ingredients')
+        .order_by('page_id', 'version_no')
+    )
+    for sibling in siblings:
+        grouped[sibling.page_id].append(sibling)
+    return grouped
+
+
+def _feed_item(version, siblings, request):
+    previous = None
+    for sibling in siblings:
+        if sibling.version_no >= version.version_no:
+            break
+        previous = sibling
+    photos = list(version.photos.all())
+    page = version.page
+    return {
+        'versionId': version.id,
+        'pageId': page.id,
+        'versionNo': version.version_no,
+        'pageTitle': page.title,
+        'menuId': page.menu_id,
+        'menuName': page.menu.name,
+        'author': UserSummarySerializer(page.user, context={'request': request}).data,
+        'thumbnailUrl': _photo_url(photos[0], request) if photos else None,
+        'symptoms': [link.tag.name for link in version.symptom_links],
+        'resultText': version.symptom_text,
+        'changes': version_changes(previous, version),
+        'rating': version.rating,
+        'likeCount': version.like_count,
+        'commentCount': version.comment_count,
+        'isLiked': bool(version.is_liked),
+        'isBookmarked': bool(version.is_bookmarked),
+        'overcomeBadge': any(s.rating == OVERCOME_RATING for s in siblings),
+        'createdAt': version.created_at,
+    }
+
+
+class FeedView(APIView):
+    """GET /api/v1/feed/?type=all|following&menuId&symptomIds=3,5&q&sort=latest|popular&page&size"""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('type', str, enum=['all', 'following'], required=False,
+                             description='all: 전체(기본) / following: 팔로우한 사람만 (로그인 필요)'),
+            OpenApiParameter('sort', str, enum=['latest', 'popular'], required=False,
+                             description='latest: 최신순(기본) / popular: 하트 많은 순'),
+            OpenApiParameter('menuId', int, required=False),
+            OpenApiParameter('symptomIds', str, required=False, description='증상 태그 id 쉼표 구분. 하나라도 있으면 포함'),
+            OpenApiParameter('q', str, required=False, description='페이지 제목·메뉴·증상 태그·증상 설명 검색 (50자)'),
+            OpenApiParameter('page', int, required=False),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+        ],
+        responses={200: FeedSerializer, 400: None, 401: ErrorSerializer},
+        tags=['feed'],
+    )
+    def get(self, request):
+        query = FeedQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = query.validated_data
+        if data['type'] == 'following' and not request.user.is_authenticated:
+            return Response(AUTH_REQUIRED, status=status.HTTP_401_UNAUTHORIZED)
+
+        source = feed_queryset(
+            request.user, scope=data['type'], menu_id=data.get('menuId'),
+            symptom_ids=data.get('symptomIds'), q=data.get('q', ''), sort=data['sort'],
+        )
+        paginator = ListPagination()
+        versions = paginator.paginate_queryset(source, request, view=self)
+        siblings = _public_siblings(versions)
+        items = [_feed_item(v, siblings[v.page_id], request) for v in versions]
+        return paginator.get_paginated_response(items)
+
+
+def _visible_version(request, version_id):
+    return Version.objects.visible_to(request.user).filter(pk=version_id).first()
+
+
+class VersionLikeView(APIView):
+    """POST·DELETE /api/v1/versions/{versionId}/likes/ — 하트·하트 취소
+
+    두 번 눌러도 409 없이 지금 상태를 돌려준다(ERD 수정안 15).
+    """
+
+    def _state(self, version, is_liked):
+        return Response({'isLiked': is_liked, 'likeCount': version.likes.count()})
+
+    @extend_schema(request=None, responses={200: LikeStateSerializer, 404: ErrorSerializer}, tags=['feed'])
+    def post(self, request, version_id):
+        version = _visible_version(request, version_id)
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        try:
+            with transaction.atomic():
+                Like.objects.get_or_create(user=request.user, version=version)
+        except IntegrityError:  # 동시에 두 번 눌린 경우: 이미 하트
+            pass
+        return self._state(version, True)
+
+    @extend_schema(request=None, responses={200: LikeStateSerializer, 404: ErrorSerializer}, tags=['feed'])
+    def delete(self, request, version_id):
+        version = _visible_version(request, version_id)
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        Like.objects.filter(user=request.user, version=version).delete()
+        return self._state(version, False)
+
+
+class CommentThrottle(UserRateThrottle):
+    scope = 'comment'
+
+
+class VersionCommentListView(APIView):
+    """GET·POST /api/v1/versions/{versionId}/comments/ — 댓글 목록(오래된 순)·작성"""
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            return [AllowAny()]
+        return super().get_permissions()
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [CommentThrottle()]
+        return super().get_throttles()
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('page', int, required=False),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+        ],
+        responses={200: CommentListSerializer, 404: ErrorSerializer},
+        tags=['feed'],
+    )
+    def get(self, request, version_id):
+        version = _visible_version(request, version_id)
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        paginator = ListPagination()
+        comments = paginator.paginate_queryset(
+            Comment.objects.filter(version=version).select_related('user'), request, view=self,
+        )
+        data = CommentSerializer(comments, many=True, context={'request': request}).data
+        return paginator.get_paginated_response(data)
+
+    @extend_schema(
+        request=CommentWriteSerializer,
+        responses={201: CommentSerializer, 400: None, 404: ErrorSerializer},
+        tags=['feed'],
+    )
+    def post(self, request, version_id):
+        version = _visible_version(request, version_id)
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        body = CommentWriteSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        comment = Comment.objects.create(user=request.user, version=version, content=body.validated_data['content'])
+        return Response(CommentSerializer(comment, context={'request': request}).data, status=status.HTTP_201_CREATED)
+
+
+class CommentDetailView(APIView):
+    """PATCH·DELETE /api/v1/comments/{commentId}/ — 본인 댓글만"""
+
+    def _comment(self, request, comment_id):
+        """(댓글, 에러 응답). 볼 수 없는 버전의 댓글은 404로 숨긴다."""
+        comment = (
+            Comment.objects.select_related('user')
+            .filter(pk=comment_id, version__in=Version.objects.visible_to(request.user))
+            .first()
+        )
+        if comment is None:
+            return None, Response(COMMENT_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if comment.user_id != request.user.id:
+            return None, Response(NOT_COMMENT_OWNER, status=status.HTTP_403_FORBIDDEN)
+        return comment, None
+
+    @extend_schema(
+        request=CommentWriteSerializer,
+        responses={200: CommentSerializer, 400: None, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['feed'],
+    )
+    def patch(self, request, comment_id):
+        comment, error = self._comment(request, comment_id)
+        if error:
+            return error
+        body = CommentWriteSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        comment.content = body.validated_data['content']
+        comment.save(update_fields=['content', 'updated_at'])
+        return Response(CommentSerializer(comment, context={'request': request}).data)
+
+    @extend_schema(request=None, responses={204: None, 403: ErrorSerializer, 404: ErrorSerializer}, tags=['feed'])
+    def delete(self, request, comment_id):
+        comment, error = self._comment(request, comment_id)
+        if error:
+            return error
+        comment.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
