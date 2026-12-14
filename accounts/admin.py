@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import OvenProfile, User
+from .models import Follow, OvenProfile, User
 
 
 class OvenProfileInline(admin.StackedInline):
@@ -28,3 +28,10 @@ class UserAdmin(BaseUserAdmin):
             'fields': ('email', 'nickname', 'password1', 'password2'),
         }),
     )
+
+
+@admin.register(Follow)
+class FollowAdmin(admin.ModelAdmin):
+    list_display = ['id', 'follower', 'following', 'created_at']
+    list_select_related = ['follower', 'following']
+    raw_id_fields = ['follower', 'following']

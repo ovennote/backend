@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.models import Follow
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 
 from .models import Bookmark, Comment, Like
@@ -163,14 +164,19 @@ class FeedTests(FeedFixture):
         response = self.client.get(FEED_URL, {'sort': 'popular'})
         self.assertEqual(self.ids(response), [self.c1.id, self.m1.id, self.c3.id])
 
-    def test_following_requires_login_and_is_empty_until_follow(self):
+    def test_following_requires_login(self):
         response = self.client.get(FEED_URL, {'type': 'following'})
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.data['code'], 'AUTH_REQUIRED')
+
+    def test_following_shows_only_followed_people(self):
         self.login(self.me)
+        self.assertEqual(self.client.get(FEED_URL, {'type': 'following'}).data['items'], [])
+        Follow.objects.create(follower=self.me, following=self.third)
+        # 남이 팔로우한 관계는 내 팔로잉 피드에 영향 없음
+        Follow.objects.create(follower=self.third, following=self.other)
         response = self.client.get(FEED_URL, {'type': 'following'})
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['items'], [])
+        self.assertEqual(self.ids(response), [self.m1.id])
 
     def test_invalid_query(self):
         too_many = ','.join(str(i) for i in range(1, 32))

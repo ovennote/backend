@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
+from accounts.models import Follow
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from bakings.models import BakingPage, Version, VersionPhoto, VersionSymptom
 from bakings.serializers import _photo_url
@@ -206,8 +207,8 @@ def feed_queryset(user, *, scope='all', menu_id=None, symptom_ids=None, q='', so
     if user.is_authenticated:
         qs = qs.exclude(page__user=user)
     if scope == 'following':
-        # 팔로우(OVENOTE-49) 모델이 생기기 전까지는 팔로우한 사람이 없으므로 빈 목록
-        qs = qs.none()
+        # 내가 팔로우한 사람의 공개 버전만 (OVENOTE-49)
+        qs = qs.filter(page__user__in=Follow.objects.filter(follower=user).values('following'))
     if menu_id:
         qs = qs.filter(page__menu_id=menu_id)
     if symptom_ids:
