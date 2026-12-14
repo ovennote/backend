@@ -11,6 +11,7 @@ api_v1 = [
     path('', include('dashboard.urls')),
     path('', include('community.urls')),
     path('', include('ai.urls')),
+    path('', include('recipes.urls')),
 ]
 
 urlpatterns = [
