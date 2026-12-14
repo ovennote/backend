@@ -1,19 +1,22 @@
+import base64
 import shutil
 import tempfile
 from datetime import timedelta
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import chromadb
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 
 from accounts.models import OvenProfile
-from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
+from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 
 from .services.analysis import (
     AnalysisFormatError, analyze_version, build_analysis_input, get_oven_offset, parse_analysis_result,
@@ -21,6 +24,7 @@ from .services.analysis import (
 from .models import LlmUsage
 from .services import rag
 from .services.llm import LLMError, chat_json, embed
+from .services.photos import MAX_PHOTOS, PHOTO_SIDE, encode_photos
 from .services.usage import calc_credits
 
 User = get_user_model()
@@ -126,6 +130,23 @@ class ChatJsonTests(TestCase):
         sent = client.chat.completions.create.call_args.kwargs
         self.assertEqual(sent['response_format'], {'type': 'json_object'})
         self.assertEqual(sent['messages'][0], {'role': 'system', 'content': '지시서'})
+
+    def sent_content(self, **kwargs):
+        client = self.fake_client('{"type": "result"}')
+        with patch('ai.services.llm.get_client', return_value=client):
+            chat_json('지시서', '주문서', model='gpt-4o-mini', **kwargs)
+        return client.chat.completions.create.call_args.kwargs['messages'][1]['content']
+
+    def test_without_images_sends_plain_text(self):
+        self.assertEqual(self.sent_content(), '주문서')
+        self.assertEqual(self.sent_content(images=[]), '주문서')
+
+    def test_images_are_sent_in_low_detail(self):
+        self.assertEqual(self.sent_content(images=['data:사진1', 'data:사진2']), [
+            {'type': 'text', 'text': '주문서'},
+            {'type': 'image_url', 'image_url': {'url': 'data:사진1', 'detail': 'low'}},
+            {'type': 'image_url', 'image_url': {'url': 'data:사진2', 'detail': 'low'}},
+        ])
 
     def test_not_json(self):
         with patch('ai.services.llm.get_client', return_value=self.fake_client('그냥 글')):
@@ -345,7 +366,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v4')
+        self.assertEqual(result['prompt_version'], 'analysis-v5')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -366,3 +387,74 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
     def test_bad_answer_is_not_returned(self):
         with self.assertRaises(AnalysisFormatError):
             self.run_analysis({'type': 'result', 'cause': ''})
+
+
+class PhotoTests(MacaronVersionMixin, TestCase):
+    """사진을 글자로 바꿔 AI에게 보내기 (OVENOTE-94). 임시 폴더에 가짜 사진을 저장한다."""
+
+    def setUp(self):
+        super().setUp()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def add_photo(self, order, color='red', size=(1600, 900), data=None):
+        if data is None:
+            buf = BytesIO()
+            Image.new('RGBA', size, color).save(buf, 'PNG')
+            data = buf.getvalue()
+        photo = VersionPhoto(version=self.version, uploader=self.user, order=order)
+        photo.image.save('p.png', ContentFile(data), save=True)
+        return photo
+
+    def open_url(self, url):
+        head, body = url.split(',', 1)
+        self.assertEqual(head, 'data:image/jpeg;base64')
+        return Image.open(BytesIO(base64.b64decode(body)))
+
+    def test_first_two_photos_made_small(self):
+        self.add_photo(2, 'blue')  # 순서가 3번째라 빠진다
+        self.add_photo(0, 'red')
+        self.add_photo(1, 'lime')
+        urls = encode_photos(self.version)
+        self.assertEqual(len(urls), MAX_PHOTOS)
+        first, second = (self.open_url(u) for u in urls)
+        self.assertEqual(first.size, (PHOTO_SIDE, 288))  # 1600×900의 비율 그대로
+        self.assertGreater(first.getpixel((9, 9))[0], 200)   # 첫 장 = 빨강
+        self.assertGreater(second.getpixel((9, 9))[1], 200)  # 둘째 장 = 초록
+
+    def test_no_photo(self):
+        self.assertEqual(encode_photos(self.version), [])
+
+    def test_broken_or_missing_file_is_skipped(self):
+        self.add_photo(0, data=b'not an image')
+        self.add_photo(1)
+        with self.assertLogs('ai.services.photos', 'WARNING'):
+            self.assertEqual(len(encode_photos(self.version)), 1)
+        for photo in self.version.photos.all():
+            photo.image.storage.delete(photo.image.name)
+        with self.assertLogs('ai.services.photos', 'WARNING'):
+            self.assertEqual(encode_photos(self.version), [])
+
+    def analyze(self):
+        answer = {'type': 'result', 'cause': '원인', 'improvements': []}
+        usage = {'model': 'gpt-4o-mini', 'input_tokens': 1, 'output_tokens': 1}
+        with patch('ai.services.rag.search_knowledge', return_value=[]), \
+                patch('ai.services.llm.chat_json', return_value=(answer, usage)) as fake_chat:
+            return analyze_version(self.version), fake_chat
+
+    def test_analysis_sends_photos(self):
+        self.add_photo(0)
+        self.add_photo(1)
+        result, fake_chat = self.analyze()
+        self.assertEqual(result['photo_count'], 2)
+        self.assertEqual(len(fake_chat.call_args.kwargs['images']), 2)
+        self.assertIn('[사진]\n2장 첨부', fake_chat.call_args.args[1])
+
+    def test_analysis_without_photo(self):
+        result, fake_chat = self.analyze()
+        self.assertEqual(result['photo_count'], 0)
+        self.assertEqual(fake_chat.call_args.kwargs['images'], [])
+        self.assertNotIn('[사진]', fake_chat.call_args.args[1])

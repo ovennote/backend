@@ -48,14 +48,16 @@ def get_oven_offset(user) -> int:
     return oven.temp_offset if oven else 0
 
 
-def build_analysis_input(version, knowledge: list[str]) -> str:
+def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) -> str:
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
     real = version.oven_temp + offset
+    photos = f"[사진]\n{photo_count}장 첨부\n\n" if photo_count else ""  # 없으면 칸을 아예 뺀다
     refs = "\n".join(f"- {k}" for k in knowledge) or "- 관련 자료 없음"
     return (
         f"[버전 정보]\n{build_version_info(version)}\n\n"
         f"[오븐 보정값]\n{offset:+d}℃ (설정 {version.oven_temp}℃ → 실제 약 {real}℃)\n\n"
+        f"{photos}"
         f"[참고자료]\n{refs}"
     )
 
@@ -98,14 +100,16 @@ def parse_analysis_result(data: dict) -> dict:
 def analyze_version(version) -> dict:
     """버전 하나를 분석한다. 버튼 1번 = 이 함수 1번 (도연님 [BE] 분석 API에서 부른다).
 
-    순서: 검색어 → 참고자료 찾기(RAG) → 주문서 → GMS 1회 호출 → 답 검사
+    순서: 검색어 → 참고자료 찾기(RAG) → 사진 준비 → 주문서 → GMS 1회 호출 → 답 검사
     돌려주는 것 (저장은 [BE]에서):
       결과:   {"type": "result", "cause", "improvements", "clues", "sources", "model", "prompt_version", "usage"}
       되묻기: {"type": "question", "question", "clues", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
+      photo_count = AI에게 실제로 보낸 사진 수 (OVENOTE-94)
       clues = AI가 기록에서 찾은 단서(v3). 저장용은 아니고 시험·디버깅용
     """
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
     from .llm import chat_json
+    from .photos import encode_photos
     from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
     from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
 
@@ -117,7 +121,13 @@ def analyze_version(version) -> dict:
     except KnowledgeUnavailable:
         knowledge = []  # 벡터DB가 없어도 분석은 한다. 지시서 6번(지어내지 마)이 있어서 근거 없으면 되묻기 쉽다
 
-    data, usage = chat_json(ANALYSIS_SYSTEM, build_analysis_input(version, knowledge), account=account)
+    images = encode_photos(version)  # 앞 2장. 사진이 없으면 빈 목록
+    data, usage = chat_json(
+        ANALYSIS_SYSTEM, build_analysis_input(version, knowledge, len(images)), account=account, images=images,
+    )
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
-    return {**result, "clues": clues, "sources": knowledge, "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage}
+    return {
+        **result, "clues": clues, "sources": knowledge, "photo_count": len(images),
+        "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,
+    }
