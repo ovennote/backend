@@ -1,12 +1,16 @@
 import shutil
 import tempfile
+from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import chromadb
 from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
 from django.test import TestCase
+from django.utils import timezone
 
 from accounts.models import OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
@@ -204,6 +208,59 @@ class RecordUsageTests(TestCase):
                 self.assertLogs('ai.services.usage', 'WARNING'):
             data, _ = self.chat()
         self.assertEqual(data, {'type': 'result'})
+
+
+class LlmUsageCommandTests(TestCase):
+    """가계부 보기 명령 (OVENOTE-39)."""
+
+    def add(self, feature, credits, days_ago=0):
+        row = LlmUsage.objects.create(feature=feature, model='gpt-4o-mini', input_tokens=1000, output_tokens=100,
+                                      credits=Decimal(credits))
+        # created_at은 저장할 때 자동으로 '지금'이 되므로, 옛날 기록은 나중에 바꿔 적는다
+        LlmUsage.objects.filter(pk=row.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+
+    def run_command(self, *args):
+        out = StringIO()
+        call_command('llm_usage', *args, stdout=out)
+        return out.getvalue()
+
+    def table(self, text, title):
+        """[title] 표의 줄들을 {'실패 분석': ['2', '2,000', ...]} 모양으로."""
+        block = text.split(f'[{title}', 1)[1].split('\n\n', 1)[0]
+        rows = {}
+        for row in block.splitlines()[1:]:
+            parts = row.rsplit(None, 4)
+            if len(parts) == 5:
+                rows[parts[0]] = parts[1:]
+        return rows
+
+    def test_no_record(self):
+        self.assertEqual(self.run_command().strip(), '아직 기록이 없어요')
+
+    def test_sums_by_feature(self):
+        self.add('analysis', '4.2')
+        self.add('analysis', '3.8', days_ago=10)
+        self.add('question', '2')
+        text = self.run_command('--budget', '100')
+        today, total = self.table(text, '오늘'), self.table(text, '전체')
+        self.assertEqual(today['실패 분석'], ['1', '1,000', '100', '4.200'])   # 10일 전 것은 빠진다
+        self.assertEqual(today['합계'], ['2', '2,000', '200', '6.200'])
+        self.assertEqual(total['실패 분석'], ['2', '2,000', '200', '8.000'])
+        self.assertEqual(total['합계'], ['3', '3,000', '300', '10.000'])
+        self.assertIn('전체 사용 10.000 / 100 (10.00%)', text)
+
+    def test_days_filter(self):
+        self.add('chat', '1')
+        self.add('chat', '1', days_ago=2)  # 최근 3일 = 오늘, 어제, 그제
+        self.add('chat', '1', days_ago=3)  # 여기부터 빠진다
+        text = self.run_command('--days', '3')
+        self.assertEqual(self.table(text, '최근 3일')['챗봇'][0], '2')
+        self.assertEqual(self.table(text, '전체')['챗봇'][0], '3')
+        self.assertNotIn('[최근', self.run_command())  # --days를 안 쓰면 안 나온다
+
+    def test_bad_days(self):
+        with self.assertRaises(CommandError):
+            self.run_command('--days', '0')
 
 
 class RagTests(TestCase):
