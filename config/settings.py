@@ -191,6 +191,8 @@ REST_FRAMEWORK = {
         'weather': '30/min',
         # AI 분석은 GMS 크레딧을 쓰므로 사용자당 횟수를 묶는다
         'ai_analysis': '10/min',
+        # 댓글 도배 방지 (작성만, 수정·삭제는 제외)
+        'comment': '20/min',
     },
 }
 

@@ -13,7 +13,7 @@ from accounts.serializers import ErrorSerializer
 from accounts.views import PublicAPIView
 from config.pagination import ListPagination
 
-from .models import BakingPage, Menu, Version, VersionPhoto, VersionSymptom
+from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 from .serializers import (
     ImageUploadSerializer,
     MenuSerializer,
@@ -21,6 +21,7 @@ from .serializers import (
     PageSummarySerializer,
     PageWriteSerializer,
     SymptomSerializer,
+    SymptomWithMenuSerializer,
     VersionDetailSerializer,
     VersionImageSerializer,
     VersionVisibilitySerializer,
@@ -66,6 +67,17 @@ class MenuSymptomListView(PublicAPIView):
         if menu is None:
             return Response(MENU_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
         return Response(SymptomSerializer(menu.symptoms.all(), many=True).data)
+
+
+class SymptomListView(PublicAPIView):
+    """GET /api/v1/symptoms/ — 모든 메뉴의 증상 태그 (피드에서 '전체 메뉴'일 때 증상으로 좁혀보기)
+
+    이름이 같은 태그가 여러 메뉴에 있으니 화면에서 이름으로 묶어 id를 함께 보낸다.
+    """
+
+    @extend_schema(responses=SymptomWithMenuSerializer(many=True), tags=['menus'])
+    def get(self, request):
+        return Response(SymptomWithMenuSerializer(SymptomTag.objects.order_by('menu_id', 'id'), many=True).data)
 
 
 class PageCreateView(APIView):
