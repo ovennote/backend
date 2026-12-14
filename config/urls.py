@@ -10,6 +10,7 @@ api_v1 = [
     path('', include('bakings.urls')),
     path('', include('dashboard.urls')),
     path('', include('community.urls')),
+    path('', include('ai.urls')),
 ]
 
 urlpatterns = [
