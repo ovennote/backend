@@ -40,14 +40,28 @@ def build_query(version) -> str:
     return f"{version.page.menu.name} {tags} {version.symptom_text}".strip()
 
 
-def search_knowledge(query: str, menu: str | None = None, k: int = TOP_K) -> list[str]:
+def seed_ids(version) -> list[str]:
+    """증상 태그와 정확히 같은 팀 시드 자료의 ID. build_index.py가 seed::메뉴ID::증상ID로 저장한다
+    (load_menus가 시드의 ID를 그대로 PK로 쓰므로 맞물린다)."""
+    return [f"seed::{tag.menu_id}::{tag.id}" for tag in version.symptoms.all()]
+
+
+def search_knowledge(
+    query: str, menu: str | None = None, k: int = TOP_K, pinned_ids: list[str] | None = None,
+) -> list[str]:
     """뜻이 가까운 자료 k개의 본문을 돌려준다.
 
+    0) pinned_ids(증상 태그와 같은 시드 자료)는 검색 없이 ID로 바로 꺼내 맨 앞에 둔다 (GMS 안 씀)
     1) 검색어를 좌표로 바꾸고(GMS 임베딩 1회)
     2) 실패 관련 자료(is_defect) 중 가까운 것을 넉넉히(k×3) 꺼낸 뒤
-    3) 같은 메뉴 자료에 가산점을 주고 다시 줄 세워 k개만 남긴다.
+    3) 같은 메뉴 자료에 가산점을 주고 다시 줄 세워 나머지 칸을 채운다.
     """
     col = get_collection()
+    pinned = []
+    if pinned_ids:
+        got = col.get(ids=pinned_ids, include=["documents"])
+        by_id = dict(zip(got["ids"], got["documents"]))
+        pinned = [by_id[i] for i in pinned_ids if i in by_id]  # 태그 순서 유지, 없는 ID는 건너뜀
     res = col.query(
         query_embeddings=[embed(query)],
         n_results=k * 3,
@@ -59,6 +73,7 @@ def search_knowledge(query: str, menu: str | None = None, k: int = TOP_K) -> lis
         score = 1 - dist  # cosine 거리 → 가까울수록 1에 가까운 점수
         if menu and menu in (meta.get("menus") or ""):
             score += MENU_BONUS
-        hits.append((score, doc))
+        if doc not in pinned:
+            hits.append((score, doc))
     hits.sort(key=lambda h: h[0], reverse=True)
-    return [doc for _, doc in hits[:k]]
+    return (pinned + [doc for _, doc in hits])[:k]
