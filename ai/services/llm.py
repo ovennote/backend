@@ -57,20 +57,26 @@ def get_client() -> OpenAI:
 
 def chat_json(
     system: str, user: str, model: str | None = None, *, feature: str = "analysis", account=None,
+    images: list[str] | None = None,
 ) -> tuple[dict, dict]:
     """지시서(system) + 주문서(user)를 보내고 JSON 답을 받는다. tool calling 없이 1회 호출.
 
     돌려주는 것: (AI 답 dict, 사용량 dict)
     답을 받을 때마다 AI 가계부(LlmUsage)에 1줄 적는다 (OVENOTE-39).
       feature = 무슨 일로 불렀나, account = 누가 썼나 (user는 '주문서 글'이라 이름을 다르게 지었다)
+      images = 글자로 바꾼 사진 목록(photos.py). 없으면 글만 보낸다 (OVENOTE-94)
     """
     model = model or env("ANALYSIS_MODEL", DEFAULT_MODEL)
+    content = user
+    if images:  # 사진이 있으면 [글, 사진, 사진] 순서로 묶어서 보낸다. low = 저화질이라 크레딧이 덜 든다
+        content = [{"type": "text", "text": user}]
+        content += [{"type": "image_url", "image_url": {"url": url, "detail": "low"}} for url in images]
     try:
         res = get_client().chat.completions.create(
             model=model,
             temperature=0.2,  # 낮을수록 같은 기록에 비슷한 답이 나온다
             response_format={"type": "json_object"},  # JSON으로만 답하게 강제
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
         )
     except Exception as e:  # 네트워크·키·크레딧 문제 모두 여기로
         raise LLMError(f"GMS 호출 실패: {e}") from e
