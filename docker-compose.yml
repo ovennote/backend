@@ -1,0 +1,37 @@
+# OVENOTE 배포용 compose (OVENOTE-150)
+# backend·frontend 저장소를 같은 폴더 아래에 나란히 clone해 두고, backend 폴더에서 실행한다.
+#   ovenote/
+#   ├── backend/   ← 여기서 `docker compose up -d --build`
+#   └── frontend/
+name: ovenote
+
+services:
+  backend:
+    build: .
+    # SECRET_KEY·DATA_GO_KR_KEY 등 (.env.example 참고). 이미지에는 들어가지 않는다
+    env_file: .env
+    environment:
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080}
+    volumes:
+      - db:/var/lib/ovenote/db
+      - media:/var/lib/ovenote/media
+      - static:/var/lib/ovenote/static
+    restart: unless-stopped
+
+  web:
+    # Vue 빌드 결과 + nginx. /api·/admin은 backend로 넘기고 /media·/static은 volume에서 바로 준다
+    build: ${FRONTEND_DIR:-../frontend}
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - media:/var/lib/ovenote/media:ro
+      - static:/var/lib/ovenote/static:ro
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  db:
+  media:
+  static:

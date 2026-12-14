@@ -19,6 +19,24 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / '.env')   # BASE_DIR보다 아래에 있어야 함
 
+
+def env_bool(name, default):
+    value = os.environ.get(name)
+    if value is None or value == '':
+        return default
+    return value.strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def env_list(name):
+    """쉼표로 나눈 환경변수 → 리스트 (빈 값은 빈 리스트)"""
+    return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
+
+
+def env_path(name, default):
+    value = os.environ.get(name)
+    return Path(value) if value else default
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
@@ -26,9 +44,15 @@ load_dotenv(BASE_DIR / '.env')   # BASE_DIR보다 아래에 있어야 함
 SECRET_KEY = os.environ['SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# 로컬 개발은 그대로 True. Docker(docker-compose.yml)에서는 DJANGO_DEBUG=0으로 끈다
+DEBUG = env_bool('DJANGO_DEBUG', True)
 
-ALLOWED_HOSTS = []
+# 예: DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,13.124.0.1 (DEBUG=True면 비워도 localhost는 허용됨)
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS')
+# 관리자(/admin) 로그인 폼용. 예: http://13.124.0.1
+CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+# nginx가 넘겨 준 원래 프로토콜(https)을 믿는다 — 사진 절대 URL이 http로 나오지 않게
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -90,7 +114,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        # Docker에서는 named volume 안의 파일을 쓴다 (SQLITE_PATH)
+        'NAME': env_path('SQLITE_PATH', BASE_DIR / 'db.sqlite3'),
     }
 }
 
@@ -130,6 +155,8 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+# collectstatic 결과(관리자 화면 CSS 등). Docker에서는 nginx가 이 폴더를 바로 서빙한다
+STATIC_ROOT = env_path('STATIC_ROOT', BASE_DIR / 'staticfiles')
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -182,7 +209,7 @@ SPECTACULAR_SETTINGS = {
 }
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = env_path('MEDIA_ROOT', BASE_DIR / 'media')
 
 # 공공데이터포털 인증키 (기상청 초단기실황, 날씨 자동 입력). Decoding 값을 넣는다
 # backend/.env에 없으면 데이터 파이프라인이 쓰는 data/.env에서 이 키만 읽는다 (같은 키라 두 번 적지 않도록)
