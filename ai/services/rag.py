@@ -48,6 +48,7 @@ def seed_ids(version) -> list[str]:
 
 def search_knowledge(
     query: str, menu: str | None = None, k: int = TOP_K, pinned_ids: list[str] | None = None,
+    account=None,
 ) -> list[str]:
     """뜻이 가까운 자료 k개의 본문을 돌려준다.
 
@@ -55,6 +56,7 @@ def search_knowledge(
     1) 검색어를 좌표로 바꾸고(GMS 임베딩 1회)
     2) 실패 관련 자료(is_defect) 중 가까운 것을 넉넉히(k×3) 꺼낸 뒤
     3) 같은 메뉴 자료에 가산점을 주고 다시 줄 세워 나머지 칸을 채운다.
+    account는 AI 가계부에 적을 회원 (OVENOTE-39).
     """
     col = get_collection()
     pinned = []
@@ -63,7 +65,7 @@ def search_knowledge(
         by_id = dict(zip(got["ids"], got["documents"]))
         pinned = [by_id[i] for i in pinned_ids if i in by_id]  # 태그 순서 유지, 없는 ID는 건너뜀
     res = col.query(
-        query_embeddings=[embed(query)],
+        query_embeddings=[embed(query, account=account)],
         n_results=k * 3,
         where={"is_defect": True},
         include=["documents", "metadatas", "distances"],

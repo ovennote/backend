@@ -109,12 +109,15 @@ def analyze_version(version) -> dict:
     from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
     from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
 
+    account = version.page.user  # AI 가계부(OVENOTE-39)에 "누가 썼나"로 적힌다
     try:
-        knowledge = search_knowledge(build_query(version), menu=version.page.menu.name, pinned_ids=seed_ids(version))
+        knowledge = search_knowledge(
+            build_query(version), menu=version.page.menu.name, pinned_ids=seed_ids(version), account=account,
+        )
     except KnowledgeUnavailable:
         knowledge = []  # 벡터DB가 없어도 분석은 한다. 지시서 6번(지어내지 마)이 있어서 근거 없으면 되묻기 쉽다
 
-    data, usage = chat_json(ANALYSIS_SYSTEM, build_analysis_input(version, knowledge))
+    data, usage = chat_json(ANALYSIS_SYSTEM, build_analysis_input(version, knowledge), account=account)
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
     return {**result, "clues": clues, "sources": knowledge, "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage}
