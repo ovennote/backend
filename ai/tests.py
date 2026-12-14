@@ -23,6 +23,10 @@ from .services.analysis import (
 )
 from .models import LlmUsage
 from .services import rag
+from .services.comparison import (
+    ComparisonFormatError, NotEnoughVersions, build_comparison_input, compare_page, diff_rows,
+    judge, parse_comparison_result, version_row,
+)
 from .services.llm import LLMError, chat_json, embed
 from .services.photos import MAX_PHOTOS, PHOTO_SIDE, encode_photos
 from .services.usage import calc_credits
@@ -458,3 +462,119 @@ class PhotoTests(MacaronVersionMixin, TestCase):
         self.assertEqual(result['photo_count'], 0)
         self.assertEqual(fake_chat.call_args.kwargs['images'], [])
         self.assertNotIn('[사진]', fake_chat.call_args.args[1])
+
+
+class ComparisonTests(TestCase):
+    """버전 비교 (OVENOTE-100). 가짜 AI라 크레딧을 안 쓴다."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email='cmp@test.com', password='pw12345!', nickname='비교')
+        OvenProfile.objects.create(user=self.user, temp_offset=10)
+        self.menu = Menu.objects.create(name='마카롱', category=Menu.Category.PASTRY)
+        self.page = BakingPage.objects.create(user=self.user, menu=self.menu, title='마카롱 도전')
+
+    def add(self, no, tags=(), **kwargs):
+        values = dict(
+            ingredients=[{'name': '아몬드가루', 'amount': 100.0, 'unit': 'g'}], steps=['머랭', '굽기'],
+            oven_temp=150, bake_minutes=14, rest_minutes=20, rest_type='건조', temperature=24, humidity=50,
+            symptom_text='기록', rating=2,
+        )
+        version = Version.objects.create(page=self.page, version_no=no, **{**values, **kwargs})
+        for name in tags:
+            tag, _ = SymptomTag.objects.get_or_create(menu=self.menu, name=name, defaults={'description': '-'})
+            VersionSymptom.objects.create(version=version, tag=tag)
+        return version
+
+    def diff(self, before, after):
+        return diff_rows(version_row(before, 10), version_row(after, 10))
+
+    def test_version_row(self):
+        row = version_row(self.add(1, ['피에 없음']), 10)
+        self.assertEqual((row['oven_set'], row['oven_real']), (150, 160))  # 실제 = 설정 + 오차
+        self.assertEqual(row['ingredients'], {'아몬드가루': '100g'})       # 100.0g이 아니다
+        self.assertEqual((row['rest'], row['symptoms']), ('건조 20분', ['피에 없음']))
+
+    def test_only_changed_things(self):
+        changes, results = self.diff(self.add(1, ['피에 없음']), self.add(2, ['갈라짐'], rest_minutes=40, rating=4))
+        self.assertEqual(changes, ['건조 20분→건조 40분'])
+        self.assertEqual(results, ['증상 사라짐: 피에 없음', '증상 새로 생김: 갈라짐', '별점 2→별점 4'])
+
+    def test_every_kind_of_change(self):
+        changes, results = self.diff(
+            self.add(1, ['갈라짐'], ingredients=[{'name': '설탕', 'amount': 75, 'unit': 'g'},
+                                                {'name': '달걀', 'amount': 2, 'unit': '개'}]),
+            self.add(2, ['갈라짐'], ingredients=[{'name': '설탕', 'amount': 80.5, 'unit': 'g'},
+                                                {'name': '소금', 'amount': None, 'unit': ''}],
+                     steps=['머랭 5분', '굽기'], oven_temp=145, bake_minutes=16, rest_minutes=None, rest_type='',
+                     temperature=28, humidity=70, rating=None),
+        )
+        self.assertEqual(changes, [
+            '재료 설탕 75g→80.5g', '재료 빠짐: 달걀 2개', '재료 추가: 소금 양 모름', '과정 바뀜: 머랭→머랭 5분',
+            '오븐 설정 150→145℃', '굽기 시간 14→16분', '건조 20분→휴지 없음', '방 기온 24→28℃', '방 습도 50→70%',
+        ])
+        self.assertEqual(results, ['증상 그대로: 갈라짐', '별점 2→별점 없음'])
+
+    def test_small_weather_change_is_ignored(self):
+        changes, results = self.diff(self.add(1), self.add(2, temperature=25.5, humidity=55))
+        self.assertEqual((changes, results), ([], ['별점 2 그대로']))
+
+    def test_judge(self):
+        def row(rating, *symptoms):
+            return {'rating': rating, 'symptoms': list(symptoms)}
+
+        cases = [
+            ('좋아짐', row(2, '피에 없음'), row(4, '갈라짐')),  # 새 증상이 생겼어도 별점이 먼저
+            ('나빠짐', row(4, '갈라짐'), row(3)),
+            ('좋아짐', row(None, 'a', 'b'), row(None, 'a')),    # 별점이 없으면 증상으로
+            ('좋아짐', row(3, 'a'), row(3)),                    # 별점이 같아도 증상으로
+            ('나빠짐', row(3), row(None, 'a')),                 # 한쪽만 별점이 있으면 비교할 수 없다
+            ('섞임', row(3, 'a'), row(3, 'b')),
+            ('그대로', row(3, 'a'), row(3, 'a')),
+            ('그대로', row(None), row(None)),
+        ]
+        for expected, before, after in cases:
+            with self.subTest(before=before, after=after):
+                self.assertEqual(judge(before, after), expected)
+
+    def test_changed_together_is_marked(self):
+        versions = [self.add(1, ['갈라짐']), self.add(2, oven_temp=145, bake_minutes=16, rating=5)]
+        self.assertIn('  판정: 좋아짐 (함께 바뀜 2개)', build_comparison_input(self.page, versions))
+
+    def test_step_added_only(self):
+        changes, _ = self.diff(self.add(1), self.add(2, steps=['머랭', '건조', '굽기']))
+        self.assertEqual(changes, ['과정 추가: 건조'])
+
+    def test_one_version_is_not_enough(self):
+        self.add(1)
+        with patch('ai.services.llm.chat_json') as fake_chat, self.assertRaises(NotEnoughVersions):
+            compare_page(self.page)
+        fake_chat.assert_not_called()  # 비교할 수 없으면 크레딧도 쓰지 않는다
+
+    def test_parse(self):
+        data = {'effective_changes': ['a', ' ', 'b', 'c', 'd'], 'ineffective_changes': [], 'next_suggestion': [' e ']}
+        self.assertEqual(parse_comparison_result(data), {
+            'effective_changes': ['a', 'b', 'c'], 'ineffective_changes': [], 'next_suggestion': ['e'],
+        })
+        for bad in [[], {}, {**data, 'next_suggestion': '글자'}, {**data, 'effective_changes': [1]}]:
+            with self.subTest(bad=bad), self.assertRaises(ComparisonFormatError):
+                parse_comparison_result(bad)
+
+    def test_compare_page(self):
+        second = self.add(2, rest_minutes=40, rating=4)  # 나중 것을 먼저 만들어도 번호 순서로 비교한다
+        first = self.add(1, ['피에 없음'])
+        answer = {'effective_changes': ['건조를 늘려 좋아졌어요'], 'ineffective_changes': [], 'next_suggestion': []}
+        usage = {'model': 'gpt-4o-mini', 'input_tokens': 500, 'output_tokens': 50}
+        with patch('ai.services.llm.chat_json', return_value=(answer, usage)) as fake_chat:
+            result = compare_page(self.page)
+        self.assertEqual(result, {
+            **answer, 'version_ids': [first.id, second.id], 'covered_version_count': 2,
+            'model': 'gpt-4o-mini', 'prompt_version': 'comparison-v2', 'usage': usage,
+        })
+        self.assertEqual(fake_chat.call_args.kwargs, {'feature': 'comparison', 'account': self.user})
+        system, text = fake_chat.call_args.args
+        self.assertEqual(text, build_comparison_input(self.page, [first, second]))
+        self.assertIn('ver1→ver2\n  바꾼 것: 건조 20분→건조 40분\n  결과: 증상 사라짐: 피에 없음 / 별점 2→별점 4\n  판정: 좋아짐', text)
+        self.assertNotIn('함께 바뀜', text)  # 하나만 바꿨다
+        for label in ['[버전별 기록]', '[바뀐 점]']:  # 지시서와 주문서의 칸 이름이 같아야 한다
+            self.assertIn(label, system)
+            self.assertIn(label, text)
