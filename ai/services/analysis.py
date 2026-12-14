@@ -93,3 +93,26 @@ def parse_analysis_result(data: dict) -> dict:
         return {"type": "question", "question": question.strip()}
 
     raise AnalysisFormatError(f"알 수 없는 type: {kind!r}")
+
+
+def analyze_version(version) -> dict:
+    """버전 하나를 분석한다. 버튼 1번 = 이 함수 1번 (도연님 [BE] 분석 API에서 부른다).
+
+    순서: 검색어 → 참고자료 찾기(RAG) → 주문서 → GMS 1회 호출 → 답 검사
+    돌려주는 것 (저장은 [BE]에서):
+      결과:   {"type": "result", "cause", "improvements", "sources", "model", "prompt_version", "usage"}
+      되묻기: {"type": "question", "question", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
+    """
+    # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
+    from .llm import chat_json
+    from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
+    from .rag import KnowledgeUnavailable, build_query, search_knowledge
+
+    try:
+        knowledge = search_knowledge(build_query(version), menu=version.page.menu.name)
+    except KnowledgeUnavailable:
+        knowledge = []  # 벡터DB가 없어도 분석은 한다. 지시서 6번(지어내지 마)이 있어서 근거 없으면 되묻기 쉽다
+
+    data, usage = chat_json(ANALYSIS_SYSTEM, build_analysis_input(version, knowledge))
+    result = parse_analysis_result(data)
+    return {**result, "sources": knowledge, "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage}

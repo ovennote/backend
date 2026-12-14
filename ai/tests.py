@@ -10,15 +10,17 @@ from django.test import TestCase
 from accounts.models import OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 
-from .services.analysis import AnalysisFormatError, build_analysis_input, get_oven_offset, parse_analysis_result
+from .services.analysis import (
+    AnalysisFormatError, analyze_version, build_analysis_input, get_oven_offset, parse_analysis_result,
+)
 from .services import rag
 from .services.llm import LLMError, chat_json
 
 User = get_user_model()
 
 
-class BuildAnalysisInputTests(TestCase):
-    """주문서 만들기 (OVENOTE-88). GMS를 부르지 않는다."""
+class MacaronVersionMixin:
+    """테스트용 마카롱 ver1 기록 (피에 없음, 건조 30분, 달걀흰자 2개)."""
 
     def setUp(self):
         self.user = User.objects.create_user(email='yu@test.com', password='pw12345!', nickname='유정')
@@ -34,6 +36,10 @@ class BuildAnalysisInputTests(TestCase):
             symptom_text='피에가 안 생기고 속이 비었음',
         )
         VersionSymptom.objects.create(version=self.version, tag=self.tag)
+
+
+class BuildAnalysisInputTests(MacaronVersionMixin, TestCase):
+    """주문서 만들기 (OVENOTE-88). GMS를 부르지 않는다."""
 
     def test_sections_match_prompt(self):
         text = build_analysis_input(self.version, ['머랭이 약하면 피에가 안 생긴다'])
@@ -172,3 +178,42 @@ class RagTests(TestCase):
         v = Version.objects.create(page=page, version_no=1, oven_temp=150, bake_minutes=14, symptom_text='속이 빔')
         VersionSymptom.objects.create(version=v, tag=tag)
         self.assertEqual(rag.build_query(v), '마카롱 피에 없음 속이 빔')
+
+
+class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
+    """하나로 묶은 분석 함수. RAG·GMS 둘 다 가짜라 크레딧을 안 쓴다. (마카롱 기록은 MacaronVersionMixin)"""
+
+    usage = {'model': 'gpt-4o-mini', 'input_tokens': 900, 'output_tokens': 60}
+
+    def run_analysis(self, ai_answer, knowledge=('머랭이 약하면 피에가 안 생긴다',), search_error=None):
+        search = patch('ai.services.rag.search_knowledge', return_value=list(knowledge), side_effect=search_error)
+        chat = patch('ai.services.llm.chat_json', return_value=(ai_answer, self.usage))
+        with search as fake_search, chat as fake_chat:
+            result = analyze_version(self.version)
+        return result, fake_search, fake_chat
+
+    def test_result(self):
+        answer = {'type': 'result', 'cause': '머랭이 약했어요', 'improvements': ['머랭 3분 → 5분']}
+        result, fake_search, fake_chat = self.run_analysis(answer)
+        fake_search.assert_called_once_with('마카롱 피에 없음 피에가 안 생기고 속이 비었음', menu='마카롱')
+        system, user_msg = fake_chat.call_args.args
+        self.assertIn('[역할]', system)                              # 지시서(prompts.py)
+        self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
+        self.assertEqual(result['cause'], '머랭이 약했어요')
+        self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
+        self.assertEqual(result['prompt_version'], 'analysis-v1')
+        self.assertEqual(result['usage']['input_tokens'], 900)
+
+    def test_question(self):
+        result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
+        self.assertEqual(result['type'], 'question')
+
+    def test_without_vector_db(self):
+        answer = {'type': 'question', 'question': '오븐 온도계로 재 보셨나요?'}
+        result, _, fake_chat = self.run_analysis(answer, search_error=rag.KnowledgeUnavailable('없음'))
+        self.assertIn('- 관련 자료 없음', fake_chat.call_args.args[1])
+        self.assertEqual(result['sources'], [])
+
+    def test_bad_answer_is_not_returned(self):
+        with self.assertRaises(AnalysisFormatError):
+            self.run_analysis({'type': 'result', 'cause': ''})
