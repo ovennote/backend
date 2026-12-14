@@ -51,7 +51,7 @@ class BuildAnalysisInputTests(MacaronVersionMixin, TestCase):
         self.assertIn('메뉴: 마카롱', text)
         self.assertIn('달걀흰자 2개', text)          # 단위가 g로 바뀌지 않는다
         self.assertIn('건조: 30분', text)            # 휴지 종류가 그대로 들어간다
-        self.assertIn('기온·습도: 22.5℃, 70%', text)
+        self.assertIn('작업 환경(방): 기온 22.5℃, 습도 70%', text)  # 반죽 온도로 착각하지 않게
         self.assertIn('목표: 매끈한 꼬끄', text)      # 버전 목표가 없으면 페이지 목표
         self.assertIn('실패 증상 태그: 피에 없음', text)
         self.assertIn('- 관련 자료 없음', text)
@@ -165,6 +165,11 @@ class RagTests(TestCase):
         hits = self.search(menu='마카롱', k=1)
         self.assertEqual(hits, ['마카롱 피에 자료'])  # 살짝 멀어도 같은 메뉴 가산점으로 1등
 
+    def test_pinned_seed_first(self):
+        # 'd'는 검색어와 가장 멀지만, 증상 태그와 같은 시드라서 무조건 1번
+        hits = self.search(k=2, pinned_ids=['d', '없는ID'])
+        self.assertEqual(hits, ['마카롱 꼬끄 갈라짐 자료', '쿠키 퍼짐 자료'])
+
     def test_missing_db(self):
         with patch.dict('os.environ', {'CHROMA_DIR': '/없는/폴더'}):
             with self.assertRaises(rag.KnowledgeUnavailable):
@@ -195,14 +200,20 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
     def test_result(self):
         answer = {'type': 'result', 'cause': '머랭이 약했어요', 'improvements': ['머랭 3분 → 5분']}
         result, fake_search, fake_chat = self.run_analysis(answer)
-        fake_search.assert_called_once_with('마카롱 피에 없음 피에가 안 생기고 속이 비었음', menu='마카롱')
+        fake_search.assert_called_once_with('마카롱 피에 없음 피에가 안 생기고 속이 비었음', menu='마카롱',
+                                            pinned_ids=[f'seed::{self.tag.menu_id}::{self.tag.id}'])
         system, user_msg = fake_chat.call_args.args
         self.assertIn('[역할]', system)                              # 지시서(prompts.py)
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v1')
+        self.assertEqual(result['prompt_version'], 'analysis-v4')
         self.assertEqual(result['usage']['input_tokens'], 900)
+
+    def test_clues_are_passed_through(self):
+        answer = {'clues': ['겉이 손에 묻음', 3], 'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
+        result, _, _ = self.run_analysis(answer)
+        self.assertEqual(result['clues'], ['겉이 손에 묻음'])  # 글자가 아닌 것은 버린다
 
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})

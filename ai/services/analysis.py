@@ -30,7 +30,7 @@ def build_version_info(version) -> str:
     if version.temperature is not None or version.humidity is not None:
         temp = f"{version.temperature:g}℃" if version.temperature is not None else "모름"
         hum = f"{version.humidity:g}%" if version.humidity is not None else "모름"
-        lines.append(f"기온·습도: {temp}, {hum}")
+        lines.append(f"작업 환경(방): 기온 {temp}, 습도 {hum}")
     goal = version.goal or version.page.goal
     if goal:
         lines.append(f"목표: {goal}")
@@ -100,19 +100,21 @@ def analyze_version(version) -> dict:
 
     순서: 검색어 → 참고자료 찾기(RAG) → 주문서 → GMS 1회 호출 → 답 검사
     돌려주는 것 (저장은 [BE]에서):
-      결과:   {"type": "result", "cause", "improvements", "sources", "model", "prompt_version", "usage"}
-      되묻기: {"type": "question", "question", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
+      결과:   {"type": "result", "cause", "improvements", "clues", "sources", "model", "prompt_version", "usage"}
+      되묻기: {"type": "question", "question", "clues", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
+      clues = AI가 기록에서 찾은 단서(v3). 저장용은 아니고 시험·디버깅용
     """
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
     from .llm import chat_json
     from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
-    from .rag import KnowledgeUnavailable, build_query, search_knowledge
+    from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
 
     try:
-        knowledge = search_knowledge(build_query(version), menu=version.page.menu.name)
+        knowledge = search_knowledge(build_query(version), menu=version.page.menu.name, pinned_ids=seed_ids(version))
     except KnowledgeUnavailable:
         knowledge = []  # 벡터DB가 없어도 분석은 한다. 지시서 6번(지어내지 마)이 있어서 근거 없으면 되묻기 쉽다
 
     data, usage = chat_json(ANALYSIS_SYSTEM, build_analysis_input(version, knowledge))
     result = parse_analysis_result(data)
-    return {**result, "sources": knowledge, "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage}
+    clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
+    return {**result, "clues": clues, "sources": knowledge, "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage}
