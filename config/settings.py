@@ -189,6 +189,8 @@ REST_FRAMEWORK = {
         'login': '10/min',
         # 날씨 조회는 기상청 일일 호출 한도를 지키려고 로그인 사용자당 제한
         'weather': '30/min',
+        # AI 분석은 GMS 크레딧을 쓰므로 사용자당 횟수를 묶는다
+        'ai_analysis': '10/min',
     },
 }
 
@@ -218,3 +220,10 @@ DATA_GO_KR_KEY = (
     or dotenv_values(BASE_DIR / 'data' / '.env').get('DATA_GO_KR_KEY')
     or ''
 )
+
+# AI 분석 목(mock) 모드 (OVENOTE-90). GMS를 부르지 않고 고정 응답을 준다 → 화면 개발·E2E용, 크레딧 0
+#   비움: 실제 GMS 호출 / result: 항상 결과 / question: 처음엔 되묻기, 답변 뒤에 결과
+#   그 밖의 값(false, 0 등)은 꺼짐으로 본다
+LLM_MOCK = os.environ.get('LLM_MOCK', '').strip().lower()
+if LLM_MOCK not in ('result', 'question'):
+    LLM_MOCK = ''

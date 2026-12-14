@@ -1,10 +1,13 @@
 import uuid
 
+from django.core.exceptions import ObjectDoesNotExist
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from accounts.serializers import UserSummarySerializer
+from ai.runner import content_hash
+from ai.serializers import AnalysisResultSerializer
 
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
 
@@ -386,7 +389,7 @@ class VersionDetailSerializer(serializers.ModelSerializer):
         request = self.context.get('request')
         return bool(request and request.user.is_authenticated and request.user.id == obj.page.user_id)
 
-    # 좋아요·댓글(community)·AI 분석(ai) 모델 전까지 고정값
+    # 좋아요·댓글(community) 모델 전까지 고정값
     def get_likeCount(self, obj) -> int:
         return 0
 
@@ -396,12 +399,21 @@ class VersionDetailSerializer(serializers.ModelSerializer):
     def get_isLiked(self, obj) -> bool:
         return False
 
-    @extend_schema_field(OpenApiTypes.OBJECT)
+    def _analysis(self, obj):
+        try:
+            return obj.analysis
+        except ObjectDoesNotExist:
+            return None
+
+    @extend_schema_field(AnalysisResultSerializer(allow_null=True))
     def get_analysis(self, obj):
-        return None
+        analysis = self._analysis(obj)
+        return AnalysisResultSerializer(analysis).data if analysis else None
 
     def get_analysisStale(self, obj) -> bool:
-        return False
+        """분석 뒤 분석 입력값이 바뀌었으면 True → '재분석' 버튼"""
+        analysis = self._analysis(obj)
+        return bool(analysis and analysis.content_hash != content_hash(obj))
 
 
 class VersionVisibilitySerializer(serializers.Serializer):

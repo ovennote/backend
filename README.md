@@ -13,6 +13,7 @@ ovenote/
 1. `.env.example`을 `.env`로 복사하고 값을 채워요.
    - `SECRET_KEY`: 필수
    - `DATA_GO_KR_KEY`: 날씨 자동 입력용. Docker에서는 `data/.env`를 읽지 않으니 **여기에** 적어요
+   - `GMS_KEY`: AI 실패 분석용 팀 키. Docker에서는 **여기에** 적어요. `LLM_MOCK=result`로 두면 키 없이 고정 응답으로 화면을 확인할 수 있어요
    - `DJANGO_ALLOWED_HOSTS`: 접속 주소(도메인·IP)를 쉼표로. 예: `13.124.0.1`
    - `DJANGO_CSRF_TRUSTED_ORIGINS`: 관리자 로그인용. 예: `http://13.124.0.1`
    - `WEB_PORT`: 서버에서 열 포트. 비우면 8080, 서버에서는 보통 80

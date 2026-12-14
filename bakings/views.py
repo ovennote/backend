@@ -167,7 +167,7 @@ class MyPageListView(generics.ListAPIView):
 
 
 def _version_queryset():
-    return Version.objects.select_related('page__menu', 'page__user').prefetch_related(
+    return Version.objects.select_related('page__menu', 'page__user', 'analysis').prefetch_related(
         Prefetch('photos', queryset=VersionPhoto.objects.order_by('order', 'id')),
     )
 
