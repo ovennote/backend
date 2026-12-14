@@ -25,7 +25,7 @@ from .models import LlmUsage
 from .services import rag
 from .services.comparison import (
     ComparisonFormatError, NotEnoughVersions, build_comparison_input, compare_page, diff_rows,
-    parse_comparison_result, version_row,
+    judge, parse_comparison_result, version_row,
 )
 from .services.llm import LLMError, chat_json, embed
 from .services.photos import MAX_PHOTOS, PHOTO_SIDE, encode_photos
@@ -509,7 +509,7 @@ class ComparisonTests(TestCase):
                      temperature=28, humidity=70, rating=None),
         )
         self.assertEqual(changes, [
-            '재료 설탕 75g→80.5g', '재료 빠짐: 달걀 2개', '재료 추가: 소금 양 모름', '과정 빠짐: 머랭', '과정 추가: 머랭 5분',
+            '재료 설탕 75g→80.5g', '재료 빠짐: 달걀 2개', '재료 추가: 소금 양 모름', '과정 바뀜: 머랭→머랭 5분',
             '오븐 설정 150→145℃', '굽기 시간 14→16분', '건조 20분→휴지 없음', '방 기온 24→28℃', '방 습도 50→70%',
         ])
         self.assertEqual(results, ['증상 그대로: 갈라짐', '별점 2→별점 없음'])
@@ -517,6 +517,32 @@ class ComparisonTests(TestCase):
     def test_small_weather_change_is_ignored(self):
         changes, results = self.diff(self.add(1), self.add(2, temperature=25.5, humidity=55))
         self.assertEqual((changes, results), ([], ['별점 2 그대로']))
+
+    def test_judge(self):
+        def row(rating, *symptoms):
+            return {'rating': rating, 'symptoms': list(symptoms)}
+
+        cases = [
+            ('좋아짐', row(2, '피에 없음'), row(4, '갈라짐')),  # 새 증상이 생겼어도 별점이 먼저
+            ('나빠짐', row(4, '갈라짐'), row(3)),
+            ('좋아짐', row(None, 'a', 'b'), row(None, 'a')),    # 별점이 없으면 증상으로
+            ('좋아짐', row(3, 'a'), row(3)),                    # 별점이 같아도 증상으로
+            ('나빠짐', row(3), row(None, 'a')),                 # 한쪽만 별점이 있으면 비교할 수 없다
+            ('섞임', row(3, 'a'), row(3, 'b')),
+            ('그대로', row(3, 'a'), row(3, 'a')),
+            ('그대로', row(None), row(None)),
+        ]
+        for expected, before, after in cases:
+            with self.subTest(before=before, after=after):
+                self.assertEqual(judge(before, after), expected)
+
+    def test_changed_together_is_marked(self):
+        versions = [self.add(1, ['갈라짐']), self.add(2, oven_temp=145, bake_minutes=16, rating=5)]
+        self.assertIn('  판정: 좋아짐 (함께 바뀜 2개)', build_comparison_input(self.page, versions))
+
+    def test_step_added_only(self):
+        changes, _ = self.diff(self.add(1), self.add(2, steps=['머랭', '건조', '굽기']))
+        self.assertEqual(changes, ['과정 추가: 건조'])
 
     def test_one_version_is_not_enough(self):
         self.add(1)
@@ -542,12 +568,13 @@ class ComparisonTests(TestCase):
             result = compare_page(self.page)
         self.assertEqual(result, {
             **answer, 'version_ids': [first.id, second.id], 'covered_version_count': 2,
-            'model': 'gpt-4o-mini', 'prompt_version': 'comparison-v1', 'usage': usage,
+            'model': 'gpt-4o-mini', 'prompt_version': 'comparison-v2', 'usage': usage,
         })
         self.assertEqual(fake_chat.call_args.kwargs, {'feature': 'comparison', 'account': self.user})
         system, text = fake_chat.call_args.args
         self.assertEqual(text, build_comparison_input(self.page, [first, second]))
-        self.assertIn('ver1→ver2\n  바꾼 것: 건조 20분→건조 40분\n  결과: 증상 사라짐: 피에 없음 / 별점 2→별점 4', text)
+        self.assertIn('ver1→ver2\n  바꾼 것: 건조 20분→건조 40분\n  결과: 증상 사라짐: 피에 없음 / 별점 2→별점 4\n  판정: 좋아짐', text)
+        self.assertNotIn('함께 바뀜', text)  # 하나만 바꿨다
         for label in ['[버전별 기록]', '[바뀐 점]']:  # 지시서와 주문서의 칸 이름이 같아야 한다
             self.assertIn(label, system)
             self.assertIn(label, text)

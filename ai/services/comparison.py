@@ -1,9 +1,10 @@
 """버전 비교 분석 (OVENOTE-100).
 
 한 페이지의 ver1, ver2, ver3…를 나란히 놓고 무엇이 효과 있었는지 알려 준다.
-흐름: 버전마다 요약 → 앞 버전과 달라진 점 계산(우리 코드) → GMS 1회 호출 → 답 검사
+흐름: 버전마다 요약 → 앞 버전과 달라진 점 계산과 판정(우리 코드) → GMS 1회 호출 → 답 검사
 
-달라진 점을 AI에게 찾게 하지 않는 이유: 숫자 비교는 코드가 정확하고 공짜다. AI는 뜻풀이만 맡는다.
+달라진 점과 "좋아짐/나빠짐"을 AI에게 맡기지 않는 이유: 숫자 비교는 코드가 정확하고 공짜다.
+채점은 코드가 하고, AI는 사람이 읽기 쉬운 문장으로 바꾸는 일만 맡는다.
 DB 저장과 API는 이 파일에서 하지 않는다. RAG와 사진도 쓰지 않아서 크레딧이 적게 든다.
 """
 from .analysis import get_oven_offset
@@ -96,8 +97,12 @@ def diff_rows(prev: dict, cur: dict) -> tuple[list[str], list[str]]:
         elif before[name] != after[name]:
             changes.append(f"재료 {name} {before[name]}→{after[name]}")
     changes += [f"재료 추가: {name} {after[name]}" for name in after if name not in before]
-    changes += [f"과정 빠짐: {step}" for step in prev["steps"] if step not in cur["steps"]]
-    changes += [f"과정 추가: {step}" for step in cur["steps"] if step not in prev["steps"]]
+    removed = [step for step in prev["steps"] if step not in cur["steps"]]
+    added = [step for step in cur["steps"] if step not in prev["steps"]]
+    if len(removed) == len(added):  # "머랭 3분"을 "머랭 5분"으로 고친 것은 2개가 아니라 1개로 센다
+        changes += [f"과정 바뀜: {old}→{new}" for old, new in zip(removed, added)]
+    else:
+        changes += [f"과정 빠짐: {step}" for step in removed] + [f"과정 추가: {step}" for step in added]
     if prev["oven_set"] != cur["oven_set"]:
         changes.append(f"오븐 설정 {prev['oven_set']}→{cur['oven_set']}℃")
     if prev["bake_minutes"] != cur["bake_minutes"]:
@@ -125,6 +130,19 @@ def diff_rows(prev: dict, cur: dict) -> tuple[list[str], list[str]]:
     return changes, results
 
 
+def judge(prev: dict, cur: dict) -> str:
+    """좋아졌는지 코드가 채점한다. 별점이 달라졌으면 별점이 먼저, 아니면 증상으로 판단한다."""
+    if prev["rating"] is not None and cur["rating"] is not None and prev["rating"] != cur["rating"]:
+        return "좋아짐" if cur["rating"] > prev["rating"] else "나빠짐"
+    gone = set(prev["symptoms"]) - set(cur["symptoms"])  # 사라진 증상
+    new = set(cur["symptoms"]) - set(prev["symptoms"])   # 새로 생긴 증상
+    if gone and new:
+        return "섞임"
+    if gone:
+        return "좋아짐"
+    return "나빠짐" if new else "그대로"
+
+
 # ---- 3. AI에게 묻고 답 검사하기 ----
 
 def build_comparison_input(page, versions) -> str:
@@ -137,6 +155,8 @@ def build_comparison_input(page, versions) -> str:
         lines.append(f"ver{prev['no']}→ver{cur['no']}")
         lines.append("  바꾼 것: " + (" / ".join(changes) or "없음"))
         lines.append("  결과: " + " / ".join(results))
+        together = f" (함께 바뀜 {len(changes)}개)" if len(changes) >= 2 else ""
+        lines.append(f"  판정: {judge(prev, cur)}{together}")
     return "\n".join(lines)
 
 
