@@ -51,7 +51,7 @@ class BuildAnalysisInputTests(MacaronVersionMixin, TestCase):
         self.assertIn('메뉴: 마카롱', text)
         self.assertIn('달걀흰자 2개', text)          # 단위가 g로 바뀌지 않는다
         self.assertIn('건조: 30분', text)            # 휴지 종류가 그대로 들어간다
-        self.assertIn('기온·습도: 22.5℃, 70%', text)
+        self.assertIn('작업 환경(방): 기온 22.5℃, 습도 70%', text)  # 반죽 온도로 착각하지 않게
         self.assertIn('목표: 매끈한 꼬끄', text)      # 버전 목표가 없으면 페이지 목표
         self.assertIn('실패 증상 태그: 피에 없음', text)
         self.assertIn('- 관련 자료 없음', text)
@@ -201,7 +201,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v1')
+        self.assertEqual(result['prompt_version'], 'analysis-v2')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_question(self):

@@ -30,7 +30,7 @@ def build_version_info(version) -> str:
     if version.temperature is not None or version.humidity is not None:
         temp = f"{version.temperature:g}℃" if version.temperature is not None else "모름"
         hum = f"{version.humidity:g}%" if version.humidity is not None else "모름"
-        lines.append(f"기온·습도: {temp}, {hum}")
+        lines.append(f"작업 환경(방): 기온 {temp}, 습도 {hum}")
     goal = version.goal or version.page.goal
     if goal:
         lines.append(f"목표: {goal}")
