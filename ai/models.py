@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
@@ -33,3 +34,44 @@ class AIAnalysis(models.Model):
 
     def __str__(self):
         return f'{self.version} 분석'
+
+
+class LlmUsage(models.Model):
+    """AI 가계부 (OVENOTE-39). AI를 1번 부를 때마다 1줄씩 적는다.
+
+    용돈 기입장에 "누가, 무엇을 사려고, 얼마를 썼는지" 적는 것과 같다.
+    AIAnalysis는 다시 분석하면 덮어써서 예전 사용량이 사라지지만, 여기는 계속 쌓인다.
+    """
+
+    class Feature(models.TextChoices):
+        """무슨 일로 AI를 불렀는지"""
+
+        ANALYSIS = 'analysis', '실패 분석'
+        QUESTION = 'question', '되묻기'
+        COMPARISON = 'comparison', '버전 비교'
+        CHAT = 'chat', '챗봇'
+        EMBED = 'embed', '검색 임베딩'
+
+    # 누가 썼나. 회원이 탈퇴해도 쓴 돈은 그대로니까, 줄은 남기고 이름 칸만 비운다
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name='llm_usages', verbose_name='회원')
+    feature = models.CharField('기능', max_length=12, choices=Feature.choices)
+    # 어떤 AI를 불렀나. AI마다 가격이 다르다
+    model = models.CharField('모델', max_length=50)
+    # 토큰 = AI가 글을 세는 단위(글자 조각). 입력은 우리가 보낸 글, 출력은 AI가 쓴 글
+    input_tokens = models.PositiveIntegerField('입력 토큰', default=0)
+    output_tokens = models.PositiveIntegerField('출력 토큰', default=0)
+    # 쓴 돈(GMS 크레딧). 돈 계산은 조금도 틀리면 안 돼서 소수점이 정확한 Decimal을 쓴다
+    credits = models.DecimalField('크레딧', max_digits=8, decimal_places=3, default=0)
+    # 언제 썼나. 저장할 때 자동으로 적힌다
+    created_at = models.DateTimeField('사용일', auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'AI 사용량'
+        verbose_name_plural = 'AI 사용량'
+        ordering = ['-created_at']  # 최근에 쓴 것부터
+        # 책 뒤의 '찾아보기'처럼 "이 회원이 오늘 얼마나 썼지?"를 빨리 찾게 해 준다
+        indexes = [models.Index(fields=['user', 'created_at'])]
+
+    def __str__(self):
+        return f'{self.get_feature_display()} · {self.model} · {self.credits}크레딧'
