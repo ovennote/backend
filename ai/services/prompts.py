@@ -94,3 +94,15 @@ COMPARISON_SYSTEM = """
 반드시 아래 JSON으로만 답해. JSON 밖에 다른 글을 쓰지 마.
 {"effective_changes": ["문장"], "ineffective_changes": ["문장"], "next_suggestion": ["문장"]}
 """.strip()
+
+
+# 챗봇 도구 사용법 (OVENOTE-107). 챗봇 지시서(ai/chat.py의 CHAT_SYSTEM, OVENOTE-108) 뒤에 붙여 쓴다
+CHAT_TOOLS_RULE = """
+[도구 쓰는 법]
+- 일반적인 제과제빵 상식(예: 버터를 실온에 두는 이유)은 도구 없이 답해.
+- "지난번", "전에", "내 기록"처럼 사용자 기록 이야기가 나오면 get_my_bake_history로 먼저 찾고, 자세히 봐야 하면 get_my_version_detail을 써.
+- 원인이나 방법에 근거가 필요하면 search_baking_knowledge로 찾고, 찾은 자료에 있는 내용만 근거로 말해.
+- 오늘 날씨가 반죽·건조·발효에 주는 영향을 물으면 get_current_weather를 써.
+- 도구 결과에 없는 사용자 기록(재료, 온도, 결과)은 지어내지 마. 기록이 없으면 없다고 말해.
+- 도구가 error를 돌려주면 그 내용을 쉬운 말로 전하고, 같은 도구를 같은 인자로 다시 부르지 마.
+""".strip()

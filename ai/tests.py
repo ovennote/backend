@@ -1,4 +1,5 @@
 import base64
+import json
 import shutil
 import tempfile
 from datetime import timedelta
@@ -21,8 +22,9 @@ from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, 
 from .services.analysis import (
     AnalysisFormatError, analyze_version, build_analysis_input, get_oven_offset, parse_analysis_result,
 )
-from .models import LlmUsage
+from .models import AIAnalysis, LlmUsage
 from .services import rag
+from .services.chat_tools import MAX_RESULT_CHARS, NOT_MINE, TOOLS, run_tool
 from .services.comparison import (
     ComparisonFormatError, NotEnoughVersions, build_comparison_input, compare_page, diff_rows,
     judge, parse_comparison_result, version_row,
@@ -578,3 +580,102 @@ class ComparisonTests(TestCase):
         for label in ['[버전별 기록]', '[바뀐 점]']:  # 지시서와 주문서의 칸 이름이 같아야 한다
             self.assertIn(label, system)
             self.assertIn(label, text)
+
+
+class ChatToolTests(TestCase):
+    """챗봇 도구 (OVENOTE-107). 가짜 검색·가짜 날씨라 GMS와 기상청을 부르지 않는다."""
+
+    def setUp(self):
+        self.me = User.objects.create_user(email='me@test.com', password='pw12345!', nickname='나')
+        self.other = User.objects.create_user(email='other@test.com', password='pw12345!', nickname='남')
+        self.macaron = Menu.objects.create(name='마카롱', category=Menu.Category.PASTRY)
+        self.cookie = Menu.objects.create(name='쿠키', category=Menu.Category.PASTRY)
+        self.mine = self.add(self.me, self.macaron, 1, ['피에 없음'], rating=2)
+        self.mine2 = self.add(self.me, self.cookie, 1, ['퍼짐'], rating=4)
+        self.others_public = self.add(self.other, self.macaron, 1, ['피에 없음'], is_public=True)
+        self.others_private = self.add(self.other, self.macaron, 2, ['피에 없음'], is_public=False)
+
+    def add(self, user, menu, no, tags, **kwargs):
+        page, _ = BakingPage.objects.get_or_create(user=user, menu=menu, defaults={'title': f'{menu.name} 도전'})
+        version = Version.objects.create(page=page, version_no=no, oven_temp=150, bake_minutes=14,
+                                         rest_minutes=20, rest_type='건조', symptom_text='기록', **kwargs)
+        for name in tags:
+            tag, _ = SymptomTag.objects.get_or_create(menu=menu, name=name, defaults={'description': '-'})
+            VersionSymptom.objects.create(version=version, tag=tag)
+        return version
+
+    def ids(self, result):
+        return [v['version_id'] for v in result['versions']]
+
+    def test_tool_list(self):
+        names = [t['function']['name'] for t in TOOLS]
+        self.assertEqual(names, ['search_baking_knowledge', 'get_my_bake_history', 'get_my_version_detail',
+                                 'get_current_weather'])
+
+    def test_history_is_only_mine(self):
+        result = run_tool('get_my_bake_history', {'limit': 5}, self.me)
+        self.assertCountEqual(self.ids(result), [self.mine.id, self.mine2.id])  # 남의 공개·비공개 글 둘 다 없다
+        self.assertEqual(self.ids(run_tool('get_my_bake_history', '{"menu": "마카롱"}', self.me)), [self.mine.id])
+        self.assertEqual(self.ids(run_tool('get_my_bake_history', {'symptom': '퍼짐'}, self.me)), [self.mine2.id])
+        self.assertEqual(run_tool('get_my_bake_history', {'menu': '식빵'}, self.me)['versions'], [])
+
+    def test_history_summary(self):
+        AIAnalysis.objects.create(version=self.mine, cause='건조 부족', improvements=['건조 20분 → 30분'],
+                                  content_hash='x')
+        item = run_tool('get_my_bake_history', {'menu': '마카롱'}, self.me)['versions'][0]
+        self.assertEqual((item['version'], item['bake'], item['rest']), ('ver1', '설정 150℃, 14분', '건조 20분'))
+        self.assertEqual((item['symptoms'], item['rating'], item['ai_cause']), (['피에 없음'], 2, '건조 부족'))
+
+    def test_detail_is_only_mine(self):
+        self.assertEqual(run_tool('get_my_version_detail', {'version_id': self.mine.id}, self.me)['menu'], '마카롱')
+        for version_id in [self.others_public.id, self.others_private.id, 999999]:
+            with self.subTest(version_id=version_id):
+                self.assertEqual(run_tool('get_my_version_detail', {'version_id': version_id}, self.me),
+                                 {'error': NOT_MINE})
+
+    def test_bad_calls(self):
+        bad = [('없는도구', {}), ('get_my_version_detail', {}), ('get_my_version_detail', {'version_id': '삼'}),
+               ('get_my_bake_history', '{깨진 JSON'), ('get_my_bake_history', {'모르는': 1}),
+               ('search_baking_knowledge', {'query': ' '}), ('search_baking_knowledge', {'query': 'a', 'source': 'x'})]
+        for name, args in bad:
+            with self.subTest(name=name, args=args):
+                self.assertIn('error', run_tool(name, args, self.me))
+
+    def test_search(self):
+        docs = [{'id': f'd{i}', 'title': f'자료{i}', 'text': '가' * 1000} for i in range(4)]
+        with patch('ai.services.rag.search_documents', return_value=docs) as fake_search:
+            result = run_tool('search_baking_knowledge', {'query': '피에', 'source': 'seed'}, self.me)
+        fake_search.assert_called_once_with('피에', k=4, source='팀 시드', account=self.me)  # 임베딩도 가계부에 적힌다
+        self.assertLessEqual(len(json.dumps(result, ensure_ascii=False)), MAX_RESULT_CHARS)  # 길면 덜어 낸다
+        self.assertEqual(result['documents'][0]['id'], 'd0')
+        self.assertTrue(result['documents'][0]['text'].endswith('…'))
+
+    def test_search_without_vector_db(self):
+        with patch('ai.services.rag.search_documents', side_effect=rag.KnowledgeUnavailable('없음')):
+            self.assertIn('error', run_tool('search_baking_knowledge', {'query': '피에'}, self.me))
+
+    def test_weather(self):
+        data = {'temperature': 3.5, 'humidity': 40, 'baseTime': 'x', 'source': 'KMA'}
+        with patch('bakings.weather.current_weather', return_value=data):
+            self.assertEqual(run_tool('get_current_weather', {}, self.me),
+                             {'location': '서울(기본 지역)', 'temperature': 3.5, 'humidity': 40})
+        from bakings.weather import WeatherUnavailable
+        with patch('bakings.weather.current_weather', side_effect=WeatherUnavailable('x')):
+            self.assertIn('error', run_tool('get_current_weather', {}, self.me))
+
+    def test_search_documents_titles(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        col = chromadb.PersistentClient(path=tmp).create_collection(rag.COLLECTION, metadata={'hnsw:space': 'cosine'})
+        col.add(ids=['seed::1::1', 'ncs::a::25::0', 'tb::1'],
+                documents=['[마카롱] 증상: 피에 없음 - 프릴이 안 생김', 'NCS 본문', '교재 본문'],
+                embeddings=[[1, 0], [0.9, 0.1], [0.8, 0.2]],
+                metadatas=[{'source': '팀 시드'}, {'source': 'NCS 학습모듈', 'file': '제과_LM01_과자류제품+개발.pdf',
+                                                    'page_start': 25}, {'source': '재료 교재', 'heading': '감미료'}])
+        rag.get_collection.cache_clear()
+        self.addCleanup(rag.get_collection.cache_clear)
+        with patch.dict('os.environ', {'CHROMA_DIR': tmp}), patch('ai.services.rag.embed', return_value=[1, 0]):
+            docs = rag.search_documents('피에', k=3)
+            only_ncs = rag.search_documents('피에', k=3, source='NCS 학습모듈')
+        self.assertEqual([d['title'] for d in docs], ['[마카롱] 피에 없음', 'NCS 과자류제품 개발 p.25', '재료 교재 · 감미료'])
+        self.assertEqual([d['id'] for d in only_ncs], ['ncs::a::25::0'])
