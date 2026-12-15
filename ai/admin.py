@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AIAnalysis, LlmUsage
+from .models import AIAnalysis, ChatMessage, ChatSession, LlmUsage
 
 
 @admin.register(AIAnalysis)
@@ -15,3 +15,17 @@ class AIAnalysisAdmin(admin.ModelAdmin):
 class LlmUsageAdmin(admin.ModelAdmin):
     list_display = ['feature', 'model', 'input_tokens', 'output_tokens', 'credits', 'user', 'created_at']
     list_filter = ['feature', 'model']
+
+
+class ChatMessageInline(admin.TabularInline):
+    model = ChatMessage
+    extra = 0
+    fields = ['role', 'content', 'created_at']
+    readonly_fields = ['created_at']
+
+
+@admin.register(ChatSession)
+class ChatSessionAdmin(admin.ModelAdmin):
+    list_display = ['id', 'user', 'title', 'version', 'last_message_at']
+    raw_id_fields = ['user', 'version']
+    inlines = [ChatMessageInline]

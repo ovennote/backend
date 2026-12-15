@@ -1,0 +1,351 @@
+"""베이킹 챗봇 API 테스트 (OVENOTE-108, API 명세 14장).
+
+GMS는 부르지 않는다: LLM_MOCK을 쓰거나, GMS 클라이언트를 가짜 스트림으로 바꾼다.
+"""
+import json
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from accounts.models import OvenProfile
+from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
+
+from .chat import build_messages, day_start
+from .models import ChatMessage, ChatSession, LlmUsage
+
+User = get_user_model()
+SESSIONS = reverse('ai:chat-sessions')
+
+
+def session_url(session_id):
+    return reverse('ai:chat-session', args=[session_id])
+
+
+def messages_url(session_id):
+    return reverse('ai:chat-messages', args=[session_id])
+
+
+def read_events(response):
+    """SSE 응답을 [(event, data)]로."""
+    body = b''.join(response.streaming_content).decode('utf-8')
+    events = []
+    for block in body.strip().split('\n\n'):
+        lines = dict(line.split(': ', 1) for line in block.split('\n'))
+        events.append((lines['event'], json.loads(lines['data'])))
+    return events
+
+
+def fake_stream(*texts, usage=(1000, 50)):
+    """openai 스트리밍 조각 흉내. 마지막 조각에 토큰 수가 온다."""
+    chunks = [SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content=t))])
+              for t in texts]
+    chunks.append(SimpleNamespace(usage=SimpleNamespace(prompt_tokens=usage[0], completion_tokens=usage[1]),
+                                  choices=[]))
+    return iter(chunks)
+
+
+class ChatTestBase(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(email='a@example.com', password='pw', nickname='도연')
+        self.other = User.objects.create_user(email='b@example.com', password='pw', nickname='유정')
+        menu = Menu.objects.create(name='초코칩 쿠키', category='제과')
+        tag = SymptomTag.objects.create(menu=menu, name='퍼짐', description='너무 퍼짐')
+        self.page = BakingPage.objects.create(user=self.user, menu=menu, title='초코칩 쿠키 연구')
+        self.version = Version.objects.create(
+            page=self.page, version_no=1, oven_temp=170, bake_minutes=12, symptom_text='많이 퍼졌어요',
+            ingredients=[{'name': '버터', 'amount': 100, 'unit': 'g'}], is_public=False,
+        )
+        VersionSymptom.objects.create(version=self.version, tag=tag)
+        other_page = BakingPage.objects.create(user=self.other, menu=menu, title='유정의 쿠키')
+        self.other_public = Version.objects.create(
+            page=other_page, version_no=1, oven_temp=180, bake_minutes=10, symptom_text='탔어요', is_public=True,
+        )
+        self.other_private = Version.objects.create(
+            page=other_page, version_no=2, oven_temp=180, bake_minutes=10, symptom_text='탔어요', is_public=False,
+        )
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def start(self, **body):
+        res = self.client.post(SESSIONS, body, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()['sessionId']
+
+    def send(self, session_id, content='반죽이 너무 부드러운데 지금 구워도 될까?', **headers):
+        return self.client.post(messages_url(session_id), {'content': content}, format='json', **headers)
+
+
+class SessionTests(ChatTestBase):
+    def test_start_without_version(self):
+        res = self.client.post(SESSIONS, {}, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(set(res.json()), {'sessionId', 'versionId', 'createdAt'})
+        self.assertIsNone(res.json()['versionId'])
+
+    def test_start_with_own_private_version(self):
+        res = self.client.post(SESSIONS, {'versionId': self.version.pk}, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.json()['versionId'], self.version.pk)
+
+    def test_others_version_is_403_and_hidden_one_is_404(self):
+        res = self.client.post(SESSIONS, {'versionId': self.other_public.pk}, format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertEqual(res.json()['code'], 'NOT_VERSION_OWNER')
+        for version_id in (self.other_private.pk, 99999):
+            res = self.client.post(SESSIONS, {'versionId': version_id}, format='json')
+            self.assertEqual(res.status_code, 404)
+            self.assertEqual(res.json()['code'], 'VERSION_NOT_FOUND')
+        self.assertFalse(ChatSession.objects.exists())
+
+    def test_login_required(self):
+        anon = APIClient()
+        self.assertEqual(anon.post(SESSIONS, {}, format='json').status_code, 401)
+        self.assertEqual(anon.get(SESSIONS).status_code, 401)
+
+    def test_list_is_mine_and_recent_first(self):
+        old = ChatSession.objects.create(user=self.user, title='예전 대화',
+                                         last_message_at=timezone.now() - timedelta(days=1))
+        new = ChatSession.objects.create(user=self.user, title='오늘 대화', version=self.version)
+        ChatSession.objects.create(user=self.other, title='남의 대화')
+        res = self.client.get(SESSIONS)
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['total'], 2)
+        self.assertEqual([i['sessionId'] for i in body['items']], [new.pk, old.pk])
+        self.assertEqual(body['items'][0], {
+            'sessionId': new.pk, 'title': '오늘 대화', 'versionId': self.version.pk,
+            'lastMessageAt': body['items'][0]['lastMessageAt'],
+        })
+
+    def test_delete_own_session_only(self):
+        mine = ChatSession.objects.create(user=self.user)
+        ChatMessage.objects.create(session=mine, role='user', content='안녕')
+        theirs = ChatSession.objects.create(user=self.other)
+        self.assertEqual(self.client.delete(session_url(theirs.pk)).status_code, 404)
+        self.assertEqual(self.client.delete(session_url(mine.pk)).status_code, 204)
+        self.assertFalse(ChatSession.objects.filter(pk=mine.pk).exists())
+        self.assertFalse(ChatMessage.objects.exists())
+        self.assertTrue(ChatSession.objects.filter(pk=theirs.pk).exists())
+
+    def test_version_delete_keeps_session(self):
+        session_id = self.start(versionId=self.version.pk)
+        self.version.delete()
+        session = ChatSession.objects.get(pk=session_id)
+        self.assertIsNone(session.version_id)
+
+
+@override_settings(LLM_MOCK='result')
+class MessageStreamTests(ChatTestBase):
+    def test_stream_saves_question_and_answer(self):
+        session_id = self.start(versionId=self.version.pk)
+        res = self.send(session_id)
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res['Content-Type'].startswith('text/event-stream'))
+        self.assertEqual(res['Cache-Control'], 'no-cache')
+        events = read_events(res)
+        kinds = [e for e, _ in events]
+        self.assertGreater(kinds.count('delta'), 1)
+        self.assertEqual(kinds[-2:], ['meta', 'done'])
+        answer = ''.join(d['text'] for e, d in events if e == 'delta')
+        self.assertIn('[테스트 응답]', answer)
+        self.assertIn('초코칩 쿠키 연구 ver.1', answer)  # 굽는 중 모드: 보고 있는 기록을 안다
+
+        meta = events[-2][1]
+        self.assertEqual(meta['sources'], [])
+        self.assertEqual(meta['usedTools'], [])
+        user_msg, reply = ChatMessage.objects.filter(session_id=session_id)
+        self.assertEqual((user_msg.role, user_msg.content), ('user', '반죽이 너무 부드러운데 지금 구워도 될까?'))
+        self.assertEqual((reply.role, reply.content, reply.pk), ('assistant', answer, meta['messageId']))
+        session = ChatSession.objects.get(pk=session_id)
+        self.assertEqual(session.title, '반죽이 너무 부드러운데 지금 구워도 될까?')
+        self.assertEqual(session.last_message_at, reply.created_at)
+
+    def test_browser_accept_header(self):
+        # 브라우저 fetch는 Accept: text/event-stream으로 보낸다 → 406이 아니라 스트림
+        session_id = self.start()
+        res = self.send(session_id, HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([e for e, _ in read_events(res)][-2:], ['meta', 'done'])
+
+    @override_settings(CHAT_DAILY_LIMIT=0)
+    def test_error_before_stream_is_json_even_for_sse_accept(self):
+        session_id = self.start()
+        res = self.send(session_id, HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 429)
+        self.assertEqual(json.loads(res.content)['code'], 'CHAT_LIMIT_EXCEEDED')
+        res = self.send(session_id, '', HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('content', json.loads(res.content))
+
+    def test_title_is_first_question_trimmed(self):
+        session_id = self.start()
+        read_events(self.send(session_id, '가' * 60))
+        read_events(self.send(session_id, '두 번째 질문'))
+        title = ChatSession.objects.get(pk=session_id).title
+        self.assertEqual(title, '가' * 40 + '…')
+
+    def test_history_in_order(self):
+        session_id = self.start()
+        read_events(self.send(session_id, '첫 질문'))
+        read_events(self.send(session_id, '두 번째 질문'))
+        res = self.client.get(messages_url(session_id))
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body['total'], 4)
+        self.assertEqual([m['role'] for m in body['items']], ['user', 'assistant', 'user', 'assistant'])
+        self.assertEqual(body['items'][2]['content'], '두 번째 질문')
+        self.assertEqual(set(body['items'][0]), {'messageId', 'role', 'content', 'sources', 'createdAt'})
+
+    def test_others_session_is_404(self):
+        theirs = ChatSession.objects.create(user=self.other)
+        self.assertEqual(self.send(theirs.pk).status_code, 404)
+        self.assertEqual(self.client.get(messages_url(theirs.pk)).status_code, 404)
+        self.assertEqual(self.client.get(messages_url(99999)).status_code, 404)
+
+    def test_content_validation(self):
+        session_id = self.start()
+        for content in ('', '   ', 'a' * 1001):
+            res = self.send(session_id, content)
+            self.assertEqual(res.status_code, 400, content)
+            self.assertIn('content', res.json())
+        self.assertFalse(ChatMessage.objects.exists())
+
+    @override_settings(CHAT_DAILY_LIMIT=2)
+    def test_daily_limit_counts_answers_today(self):
+        session_id = self.start()
+        other_session = ChatSession.objects.create(user=self.other)
+        ChatMessage.objects.create(session=other_session, role='assistant', content='남의 답')  # 남의 답은 안 셈
+        yesterday = ChatSession.objects.create(user=self.user)
+        ChatMessage.objects.create(session=yesterday, role='assistant', content='어제 답',
+                                   created_at=day_start() - timedelta(minutes=1))
+        read_events(self.send(session_id))
+        read_events(self.send(session_id))
+        res = self.send(session_id)
+        self.assertEqual(res.status_code, 429)
+        body = res.json()
+        self.assertEqual(body['code'], 'CHAT_LIMIT_EXCEEDED')
+        self.assertEqual(body['limit'], 2)
+        self.assertIn('resetAt', body)
+
+    def test_in_progress_lock(self):
+        session_id = self.start()
+        cache.add(f'ai-chat:{session_id}', 1, 60)
+        res = self.send(session_id)
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(res.json()['code'], 'CHAT_IN_PROGRESS')
+
+    def test_lock_released_after_stream(self):
+        session_id = self.start()
+        read_events(self.send(session_id))
+        self.assertEqual(self.send(session_id).status_code, 200)
+
+
+@override_settings(LLM_MOCK='')
+class GmsStreamTests(ChatTestBase):
+    """실제 호출 경로: 가짜 GMS 클라이언트로 스트림·사용량 기록·실패를 본다."""
+
+    def fake_client(self, create):
+        client = mock.MagicMock()
+        client.chat.completions.create.side_effect = create
+        return mock.patch('ai.services.llm.get_client', return_value=client), client
+
+    def test_stream_records_usage(self):
+        patcher, client = self.fake_client(lambda **kw: fake_stream('지금은 ', '냉장 30분 휴지 후 구우세요.'))
+        session_id = self.start()
+        with patcher:
+            events = read_events(self.send(session_id))
+        self.assertEqual([d['text'] for e, d in events if e == 'delta'], ['지금은 ', '냉장 30분 휴지 후 구우세요.'])
+        kwargs = client.chat.completions.create.call_args.kwargs
+        self.assertTrue(kwargs['stream'])
+        self.assertEqual(kwargs['max_tokens'], 500)
+        usage = LlmUsage.objects.get()
+        self.assertEqual((usage.feature, usage.user, usage.input_tokens, usage.output_tokens),
+                         ('chat', self.user, 1000, 50))
+
+    def test_failure_sends_error_and_saves_nothing(self):
+        def boom(**kw):
+            raise RuntimeError('network down')
+
+        patcher, _ = self.fake_client(boom)
+        session_id = self.start()
+        with patcher:
+            events = read_events(self.send(session_id))
+        self.assertEqual(events, [('error', {'code': 'LLM_ERROR',
+                                             'message': '몽실이가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.'})])
+        self.assertFalse(ChatMessage.objects.exists())
+        self.assertFalse(LlmUsage.objects.exists())
+        self.assertEqual(ChatSession.objects.get(pk=session_id).title, '')
+
+    def test_failure_mid_stream_saves_nothing(self):
+        def broken(**kw):
+            yield SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content='지금은 '))])
+            raise RuntimeError('cut')
+
+        patcher, _ = self.fake_client(broken)
+        session_id = self.start()
+        with patcher:
+            events = read_events(self.send(session_id))
+        self.assertEqual([e for e, _ in events], ['delta', 'error'])
+        self.assertFalse(ChatMessage.objects.exists())
+
+    def test_empty_answer_is_error(self):
+        patcher, _ = self.fake_client(lambda **kw: fake_stream('  '))
+        session_id = self.start()
+        with patcher:
+            events = read_events(self.send(session_id))
+        self.assertEqual([e for e, _ in events], ['delta', 'error'])
+        self.assertFalse(ChatMessage.objects.exists())
+
+
+class ContextTests(ChatTestBase):
+    """GMS에 보내는 메시지: 오븐 메모 · 내 버전 · 최근 6턴"""
+
+    def test_context_has_oven_and_own_version(self):
+        OvenProfile.objects.create(user=self.user, oven_type='컨벡션', temp_offset=10, memo='뒤쪽이 더 탐')
+        session = ChatSession.objects.create(user=self.user, version=self.version)
+        session = ChatSession.objects.select_related('user__oven').get(pk=session.pk)
+        messages = build_messages(session, '지금 구워도 돼?')
+        self.assertEqual([m['role'] for m in messages], ['system', 'system', 'user'])
+        context = messages[1]['content']
+        self.assertIn('오븐 종류: 컨벡션', context)
+        self.assertIn('온도 차이: +10℃', context)
+        self.assertIn('메모: 뒤쪽이 더 탐', context)
+        self.assertIn('초코칩 쿠키 연구 ver.1', context)
+        self.assertIn('굽기: 170℃', context)
+        self.assertIn('[지금 굽는 중]', context)
+        self.assertEqual(messages[-1], {'role': 'user', 'content': '지금 구워도 돼?'})
+
+    def test_no_oven_no_version(self):
+        session = ChatSession.objects.create(user=self.user)
+        context = build_messages(session, '안녕')[1]['content']
+        self.assertIn('오븐 메모 없음', context)
+        self.assertNotIn('[지금 보고 있는 기록]', context)
+        self.assertNotIn('[지금 굽는 중]', context)
+
+    def test_never_includes_others_version(self):
+        # API로는 만들 수 없지만, 혹시 남의 버전이 붙어 있어도 넣지 않는다
+        session = ChatSession.objects.create(user=self.user, version=self.other_public)
+        context = build_messages(session, '안녕')[1]['content']
+        self.assertNotIn('유정의 쿠키', context)
+
+    def test_recent_six_turns_only(self):
+        session = ChatSession.objects.create(user=self.user)
+        base = timezone.now() - timedelta(hours=1)
+        for n in range(8):
+            ChatMessage.objects.create(session=session, role='user', content=f'질문{n}',
+                                       created_at=base + timedelta(minutes=2 * n))
+            ChatMessage.objects.create(session=session, role='assistant', content=f'답{n}',
+                                       created_at=base + timedelta(minutes=2 * n + 1))
+        messages = build_messages(session, '새 질문')
+        history = messages[2:-1]
+        self.assertEqual(len(history), 12)
+        self.assertEqual(history[0], {'role': 'user', 'content': '질문2'})
+        self.assertEqual(history[-1], {'role': 'assistant', 'content': '답7'})
