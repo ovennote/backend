@@ -215,6 +215,16 @@ class FollowStateSerializer(serializers.Serializer):
     followingCount = serializers.IntegerField()
 
 
+class UserProfileSerializer(UserSummarySerializer):
+    """GET /users/{userId}/ — 남에게 보이는 프로필 (이메일은 빼고, 수는 뷰에서 계산해 넣는다)"""
+
+    bio = serializers.CharField()
+    followerCount = serializers.IntegerField()
+    followingCount = serializers.IntegerField()
+    pageCount = serializers.IntegerField(help_text='요청한 사람이 볼 수 있는 베이킹 페이지 수 (본인은 비공개 포함)')
+    isFollowing = serializers.BooleanField(help_text='로그인한 내가 이 사람을 팔로우하는지 (비로그인이면 false)')
+
+
 class FollowUserSerializer(UserSummarySerializer):
     isFollowing = serializers.BooleanField(source='is_following', help_text='로그인한 내가 이 사람을 팔로우하는지')
 

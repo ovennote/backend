@@ -18,4 +18,5 @@ urlpatterns = [
     path('images/', views.ImageUploadView.as_view(), name='image-upload'),
     path('weather/current/', views.WeatherCurrentView.as_view(), name='weather-current'),
     path('users/me/pages/', views.MyPageListView.as_view(), name='my-page-list'),
+    path('users/<int:user_id>/pages/', views.UserPageListView.as_view(), name='user-page-list'),
 ]

@@ -1,5 +1,6 @@
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, Max, OuterRef, Prefetch
+from django.contrib.auth import get_user_model
+from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Q
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.exceptions import ValidationError
@@ -10,7 +11,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
-from accounts.views import PublicAPIView
+from accounts.views import USER_NOT_FOUND, PublicAPIView
 from config.pagination import ListPagination
 
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
@@ -176,6 +177,50 @@ class MyPageListView(generics.ListAPIView):
                 raise ValidationError({'status': f'{", ".join(BakingPage.Status.values)} 중 하나여야 해요.'})
             qs = qs.filter(status=page_status)
         return qs
+
+
+class UserPageListView(generics.ListAPIView):
+    """GET /api/v1/users/{userId}/pages/?page&size — 이 사람의 베이킹 페이지 목록 (OVENOTE-62)
+
+    남에게는 공개 버전이 1개 이상인 페이지만, 버전 수·극복 배지도 공개 버전으로만 센다.
+    본인이 보면 /users/me/pages/와 같다(비공개 포함). 최신순.
+    """
+
+    serializer_class = PageSummarySerializer
+    pagination_class = ListPagination
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('page', int, required=False),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+        ],
+        responses={200: PageSummarySerializer(many=True), 404: ErrorSerializer},
+        tags=['pages'],
+    )
+    def get(self, request, user_id):
+        if not get_user_model().objects.filter(pk=user_id, is_active=True).exists():
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return self.list(request)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):  # 스키마 생성 시엔 URL 인자가 없음
+            return BakingPage.objects.none()
+        owner_id = self.kwargs['user_id']
+        viewer = self.request.user
+        qs = _page_queryset().filter(user_id=owner_id)
+        if viewer.is_authenticated and viewer.pk == owner_id:
+            counted = None
+            rated = Version.objects.filter(page=OuterRef('pk'))
+        else:
+            # visible_to()는 버전 JOIN + distinct라 Count와 섞으면 수가 부풀 수 있어 Exists로 거른다
+            counted = Q(versions__is_public=True)
+            rated = Version.objects.filter(page=OuterRef('pk'), is_public=True)
+            qs = qs.filter(Exists(rated))
+        return qs.annotate(
+            version_count=Count('versions', filter=counted),
+            overcome=Exists(rated.filter(rating=5)),
+        ).order_by('-created_at', '-id')
 
 
 # ---- 버전 게시글 (OVENOTE-17) ----
