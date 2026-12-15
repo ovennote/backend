@@ -232,3 +232,7 @@ if LLM_MOCK not in ('result', 'question'):
 
 # 베이킹 챗봇 1일 답변 수 제한 (API 명세 14장, 제안값 30 · 확정 전). KST 0시에 다시 센다
 CHAT_DAILY_LIMIT = int(os.environ.get('CHAT_DAILY_LIMIT', '30'))
+
+# '나도 같은 실패' 자동 색인 (ai/signals.py). 켜면 공개 버전을 저장할 때마다 GMS 임베딩 1번(아주 적은 크레딧)을 쓴다.
+# 기본 꺼짐 → 테스트·로컬 개발에서 몰래 크레딧이 나가지 않는다. 꺼져 있던 동안의 글은 index_versions 명령으로 맞춘다
+SIMILAR_INDEX_ENABLED = os.environ.get('SIMILAR_INDEX_ENABLED', '').strip().lower() in ('1', 'true', 'yes')

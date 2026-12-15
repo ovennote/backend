@@ -483,8 +483,9 @@ class VersionVisibilityView(APIView):
         serializer = VersionVisibilitySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         version.is_public = serializer.validated_data['isPublic']
-        # updated_at은 '내용 수정'이 아니므로 건드리지 않는다
-        Version.objects.filter(pk=version.pk).update(is_public=version.is_public)
+        # updated_at은 '내용 수정'이 아니므로 건드리지 않는다(update_fields에 없으면 DB에 안 쓴다)
+        # update() 대신 save()를 써야 저장 신호가 나가서 '나도 같은 실패' 색인도 따라간다(ai/signals.py)
+        version.save(update_fields=['is_public'])
         return Response({'isPublic': version.is_public})
 
 
