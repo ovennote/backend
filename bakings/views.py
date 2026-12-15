@@ -14,7 +14,10 @@ from accounts.views import PublicAPIView
 from config.pagination import ListPagination
 
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
+from .compare import diff_fields
 from .serializers import (
+    CompareQuerySerializer,
+    CompareSerializer,
     ImageUploadSerializer,
     MenuSerializer,
     PageDetailSerializer,
@@ -301,6 +304,45 @@ class VersionDetailView(APIView):
             return error
         version.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PageCompareView(APIView):
+    """GET /api/v1/pages/{pageId}/compare/?versionIds=101,102 (OVENOTE-101, API 명세 9장)
+
+    같은 페이지의 버전 2~4개를 나란히 비교한다. AI 호출 없음, 로그인 선택.
+    비공개 버전은 본인만 고를 수 있고, 볼 수 없는 페이지·버전은 404로 숨긴다.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        parameters=[OpenApiParameter('versionIds', str, required=True, description='쉼표로 이은 버전 id 2~4개')],
+        responses={200: CompareSerializer, 400: None, 404: ErrorSerializer},
+        tags=['pages'],
+    )
+    def get(self, request, page_id):
+        page = BakingPage.objects.visible_to(request.user).filter(pk=page_id).first()
+        if page is None:
+            return Response(PAGE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        query = CompareQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        ids = query.validated_data['versionIds']
+
+        visible = Version.objects.visible_to(request.user).filter(page=page)
+        versions = list(
+            visible.filter(pk__in=ids).order_by('version_no', 'id').prefetch_related(
+                'symptoms', Prefetch('photos', queryset=VersionPhoto.objects.order_by('order', 'id')),
+            )
+        )
+        if len(versions) != len(ids):  # 다른 페이지 버전이거나 남의 비공개 버전
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+
+        data = {
+            'versions': versions,
+            'diffFields': diff_fields(versions),
+            'ratings': list(visible.order_by('version_no', 'id').only('id', 'version_no', 'rating')),
+        }
+        return Response(CompareSerializer(data, context={'request': request}).data)
 
 
 class VersionVisibilityView(APIView):

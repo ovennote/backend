@@ -11,6 +11,7 @@ urlpatterns = [
     path('pages/', views.PageCreateView.as_view(), name='page-create'),
     path('pages/<int:page_id>/', views.PageDetailView.as_view(), name='page-detail'),
     path('pages/<int:page_id>/versions/', views.PageVersionCreateView.as_view(), name='version-create'),
+    path('pages/<int:page_id>/compare/', views.PageCompareView.as_view(), name='page-compare'),
     path('versions/<int:version_id>/', views.VersionDetailView.as_view(), name='version-detail'),
     path('versions/<int:version_id>/visibility/', views.VersionVisibilityView.as_view(),
          name='version-visibility'),
