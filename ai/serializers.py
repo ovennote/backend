@@ -89,3 +89,45 @@ class AnalysisAnswersSerializer(serializers.Serializer):
         child=serializers.CharField(max_length=300, trim_whitespace=True),
         min_length=1, max_length=3,
     )
+
+
+# ---- 베이킹 챗봇 (OVENOTE-108, API 명세 14장) ----
+
+CHAT_CONTENT_MAX = 1000
+
+
+class ChatSessionCreateSerializer(serializers.Serializer):
+    versionId = serializers.IntegerField(required=False, allow_null=True, min_value=1,
+                                         help_text='내 버전 화면에서 열 때 → "굽는 중" 모드')
+
+
+class ChatSessionSerializer(serializers.Serializer):
+    sessionId = serializers.IntegerField(source='id')
+    versionId = serializers.IntegerField(source='version_id', allow_null=True)
+    createdAt = serializers.DateTimeField(source='created_at')
+
+
+class ChatSessionItemSerializer(serializers.Serializer):
+    sessionId = serializers.IntegerField(source='id')
+    title = serializers.CharField(help_text='첫 질문 앞부분. 아직 질문이 없으면 빈 문자열')
+    versionId = serializers.IntegerField(source='version_id', allow_null=True)
+    lastMessageAt = serializers.DateTimeField(source='last_message_at')
+
+
+class ChatMessageSerializer(serializers.Serializer):
+    messageId = serializers.IntegerField(source='id')
+    role = serializers.ChoiceField(choices=['user', 'assistant'])
+    content = serializers.CharField()
+    sources = AnalysisSourceSerializer(many=True)
+    createdAt = serializers.DateTimeField(source='created_at')
+
+
+class ChatMessageCreateSerializer(serializers.Serializer):
+    content = serializers.CharField(max_length=CHAT_CONTENT_MAX, trim_whitespace=True)
+
+
+class ChatLimitSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    message = serializers.CharField()
+    limit = serializers.IntegerField()
+    resetAt = serializers.DateTimeField(help_text='제한이 풀리는 시각(내일 0시, KST)')

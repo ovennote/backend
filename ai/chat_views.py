@@ -1,0 +1,191 @@
+"""베이킹 챗봇 API (OVENOTE-108, API 명세 14장).
+
+메시지 전송은 SSE(text/event-stream)로 답한다: delta 여러 번 → meta 1번 → done.
+요청이 잘못됐으면(404·400·429 등) 스트림을 열기 전에 보통 JSON 에러로 답한다.
+질문과 답은 답이 끝까지 온 뒤에 함께 저장한다 → 실패하거나 중간에 끊기면 아무것도 남지 않는다.
+"""
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.http import StreamingHttpResponse
+from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiResponse, extend_schema
+from rest_framework import status
+from rest_framework.generics import ListAPIView
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.serializers import ErrorSerializer
+from bakings.models import Version
+from bakings.views import NOT_VERSION_OWNER, VERSION_NOT_FOUND
+from config.pagination import ListPagination
+
+from .chat import ChatFailed, make_title, reset_at, sse, stream_answer, used_today
+from .models import ChatMessage, ChatSession
+from .serializers import (
+    ChatLimitSerializer,
+    ChatMessageCreateSerializer,
+    ChatMessageSerializer,
+    ChatSessionCreateSerializer,
+    ChatSessionItemSerializer,
+    ChatSessionSerializer,
+)
+
+CHAT_SESSION_NOT_FOUND = {'code': 'CHAT_SESSION_NOT_FOUND', 'message': '대화를 찾을 수 없어요.'}
+CHAT_IN_PROGRESS = {'code': 'CHAT_IN_PROGRESS', 'message': '앞 질문에 답하고 있어요. 답이 끝나면 다시 보내 주세요.'}
+CHAT_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '몽실이가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.'}
+
+# 같은 대화에 동시에 두 번 보내지 않게 잠근다. 답 하나(최대 500토큰) 스트리밍 시간보다 넉넉하게
+LOCK_SECONDS = 120
+
+
+def _limit_error():
+    limit = settings.CHAT_DAILY_LIMIT
+    return {
+        'code': 'CHAT_LIMIT_EXCEEDED',
+        'message': f'오늘은 몽실이와 {limit}번 이야기했어요. 내일 다시 만나요.',
+        'limit': limit,
+        'resetAt': reset_at(),
+    }
+
+
+def _own_session(request, session_id):
+    """내 대화만. 남의 대화는 있는지도 알려 주지 않는다(404)."""
+    return (
+        ChatSession.objects.select_related('user__oven', 'version__page__menu')
+        .filter(pk=session_id, user=request.user).first()
+    )
+
+
+class ChatSessionListCreateView(ListAPIView):
+    """GET·POST /api/v1/chat/sessions/ — 내 대화 목록(최근 대화 순) · 새 대화 시작"""
+
+    serializer_class = ChatSessionItemSerializer
+    pagination_class = ListPagination
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return ChatSession.objects.none()
+        return ChatSession.objects.filter(user=self.request.user).order_by('-last_message_at', '-id')
+
+    @extend_schema(tags=['chat'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        request=ChatSessionCreateSerializer,
+        responses={201: ChatSessionSerializer, 400: ErrorSerializer, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['chat'],
+    )
+    def post(self, request):
+        serializer = ChatSessionCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        version = None
+        version_id = serializer.validated_data.get('versionId')
+        if version_id:
+            version = Version.objects.visible_to(request.user).select_related('page').filter(pk=version_id).first()
+            if version is None:
+                return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+            if version.page.user_id != request.user.id:  # 챗봇은 남의 글을 보지 않는다
+                return Response(NOT_VERSION_OWNER, status=status.HTTP_403_FORBIDDEN)
+        session = ChatSession.objects.create(user=request.user, version=version)
+        return Response(ChatSessionSerializer(session).data, status=status.HTTP_201_CREATED)
+
+
+class ChatSessionDetailView(APIView):
+    """DELETE /api/v1/chat/sessions/{sessionId}/ — 대화 삭제(메시지도 함께)"""
+
+    @extend_schema(responses={204: None, 404: ErrorSerializer}, tags=['chat'])
+    def delete(self, request, session_id):
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        session.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ChatMessageListCreateView(ListAPIView):
+    """GET·POST /api/v1/chat/sessions/{sessionId}/messages/ — 대화 기록(오래된 순) · 메시지 전송(SSE)"""
+
+    serializer_class = ChatMessageSerializer
+    pagination_class = ListPagination
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return ChatMessage.objects.none()
+        return self.session.messages.order_by('created_at', 'id')
+
+    @extend_schema(responses={200: ChatMessageSerializer(many=True), 404: ErrorSerializer}, tags=['chat'])
+    def get(self, request, *args, **kwargs):
+        self.session = _own_session(request, kwargs['session_id'])
+        if self.session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return super().get(request, *args, **kwargs)
+
+    @extend_schema(
+        request=ChatMessageCreateSerializer,
+        responses={
+            (200, 'text/event-stream'): OpenApiResponse(
+                OpenApiTypes.STR,
+                description='SSE: event delta {text} × n → meta {messageId, sources, usedTools} → done {}. '
+                            '실패하면 error {code, message}',
+            ),
+            400: ErrorSerializer, 404: ErrorSerializer, 409: ErrorSerializer, 429: ChatLimitSerializer,
+        },
+        tags=['chat'],
+    )
+    def post(self, request, session_id):
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        serializer = ChatMessageCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if used_today(request.user) >= settings.CHAT_DAILY_LIMIT:
+            return Response(_limit_error(), status=status.HTTP_429_TOO_MANY_REQUESTS)
+        lock = f'ai-chat:{session.pk}'
+        if not cache.add(lock, 1, LOCK_SECONDS):
+            return Response(CHAT_IN_PROGRESS, status=status.HTTP_409_CONFLICT)
+
+        content = serializer.validated_data['content']
+        response = StreamingHttpResponse(
+            _reply_events(session, content, lock, asked_at=timezone.now()),
+            content_type='text/event-stream; charset=utf-8',
+        )
+        response['Cache-Control'] = 'no-cache'
+        response['X-Accel-Buffering'] = 'no'  # nginx 같은 프록시가 모아 두지 않고 바로 흘려보내게
+        return response
+
+
+def _reply_events(session, content, lock, asked_at):
+    """SSE 이벤트를 차례로 만든다. 끝나면(끊겨도) 잠금을 푼다."""
+    try:
+        pieces = []
+        try:
+            for text in stream_answer(session, content):
+                pieces.append(text)
+                yield sse('delta', {'text': text})
+        except ChatFailed:
+            yield sse('error', CHAT_LLM_ERROR)
+            return
+        answer = ''.join(pieces).strip()
+        if not answer:
+            yield sse('error', CHAT_LLM_ERROR)
+            return
+
+        sources, used_tools = [], []  # 도구 호출이 붙으면 여기에 채운다
+        with transaction.atomic():
+            ChatMessage.objects.create(session=session, role=ChatMessage.Role.USER, content=content,
+                                       created_at=asked_at)
+            reply = ChatMessage.objects.create(session=session, role=ChatMessage.Role.ASSISTANT, content=answer,
+                                               sources=sources, used_tools=used_tools)
+            session.last_message_at = reply.created_at
+            fields = ['last_message_at']
+            if not session.title:
+                session.title = make_title(content)
+                fields.append('title')
+            session.save(update_fields=fields)
+        yield sse('meta', {'messageId': reply.pk, 'sources': sources, 'usedTools': used_tools})
+        yield sse('done', {})
+    finally:
+        cache.delete(lock)
