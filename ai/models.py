@@ -77,3 +77,54 @@ class LlmUsage(models.Model):
 
     def __str__(self):
         return f'{self.get_feature_display()} · {self.model} · {self.credits}크레딧'
+
+
+class ChatSession(models.Model):
+    """베이킹 챗봇 대화 1개 (ERD 수정안 13. ChatSession, OVENOTE-108).
+
+    version이 있으면 '굽는 중' 모드: 그 내 버전 정보를 대화에 자동으로 넣고 짧게 답한다.
+    버전이 지워져도 대화는 남기고 연결만 끊는다.
+    """
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='chat_sessions',
+                             verbose_name='회원')
+    version = models.ForeignKey(Version, on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name='chat_sessions', verbose_name='보고 있던 버전')
+    # 대화 목록에 보일 이름. 첫 질문 앞부분으로 채운다
+    title = models.CharField('제목', max_length=100, blank=True)
+    created_at = models.DateTimeField('시작일', default=timezone.now)
+    last_message_at = models.DateTimeField('마지막 메시지', default=timezone.now)
+
+    class Meta:
+        verbose_name = '챗봇 대화'
+        verbose_name_plural = '챗봇 대화'
+        ordering = ['-last_message_at', '-id']
+        indexes = [models.Index(fields=['user', '-last_message_at'])]
+
+    def __str__(self):
+        return f'{self.user} · {self.title or "새 대화"}'
+
+
+class ChatMessage(models.Model):
+    """대화 속 말 1개 (ERD 수정안 13. ChatMessage). 질문과 답은 답이 끝까지 온 뒤에 함께 저장한다."""
+
+    class Role(models.TextChoices):
+        USER = 'user', '사용자'
+        ASSISTANT = 'assistant', '몽실이'
+
+    session = models.ForeignKey(ChatSession, on_delete=models.CASCADE, related_name='messages',
+                                verbose_name='대화')
+    role = models.CharField('역할', max_length=10, choices=Role.choices)
+    content = models.TextField('내용')
+    # SSE meta 이벤트로 보낸 참고자료 [{id, title}]와 쓴 도구 이름
+    sources = models.JSONField('참고자료', default=list, blank=True)
+    used_tools = models.JSONField('쓴 도구', default=list, blank=True)
+    created_at = models.DateTimeField('작성일', default=timezone.now)
+
+    class Meta:
+        verbose_name = '챗봇 메시지'
+        verbose_name_plural = '챗봇 메시지'
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.get_role_display()}: {self.content[:20]}'

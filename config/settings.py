@@ -229,3 +229,6 @@ DATA_GO_KR_KEY = (
 LLM_MOCK = os.environ.get('LLM_MOCK', '').strip().lower()
 if LLM_MOCK not in ('result', 'question'):
     LLM_MOCK = ''
+
+# 베이킹 챗봇 1일 답변 수 제한 (API 명세 14장, 제안값 30 · 확정 전). KST 0시에 다시 센다
+CHAT_DAILY_LIMIT = int(os.environ.get('CHAT_DAILY_LIMIT', '30'))
