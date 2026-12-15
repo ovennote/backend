@@ -100,6 +100,8 @@ def version_summary(version) -> dict:
         "rating": version.rating,
         "date": timezone.localtime(version.created_at).date().isoformat(),
     }
+    if version.symptom_text.strip():  # 사용자가 직접 적은 단서("비 오는 날 건조 15분만…")를 목록에서도 보게 짧게 넣는다
+        summary["symptom_text"] = _short(version.symptom_text, 80)
     analysis = getattr(version, "analysis", None)  # 아직 AI 분석을 안 받았으면 없다
     if analysis is not None:
         summary["ai_cause"] = analysis.cause

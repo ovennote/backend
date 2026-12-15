@@ -625,6 +625,19 @@ class ChatToolTests(TestCase):
         item = run_tool('get_my_bake_history', {'menu': '마카롱'}, self.me)['versions'][0]
         self.assertEqual((item['version'], item['bake'], item['rest']), ('ver1', '설정 150℃, 14분', '건조 20분'))
         self.assertEqual((item['symptoms'], item['rating'], item['ai_cause']), (['피에 없음'], 2, '건조 부족'))
+        self.assertEqual(item['symptom_text'], '기록')
+
+    def test_history_symptom_text_is_short(self):
+        self.mine.symptom_text = '비 오는 날 건조 15분만 하고 구웠어요. ' * 10
+        self.mine.save()
+        self.mine2.symptom_text = '  '
+        self.mine2.save()
+        items = {v['menu']: v for v in run_tool('get_my_bake_history', {}, self.me)['versions']}
+        self.assertTrue(items['마카롱']['symptom_text'].startswith('비 오는 날 건조 15분만'))
+        self.assertEqual(len(items['마카롱']['symptom_text']), 81)  # 80자 + '…'
+        self.assertNotIn('symptom_text', items['쿠키'])  # 비어 있으면 넣지 않는다
+        detail = run_tool('get_my_version_detail', {'version_id': self.mine.id}, self.me)
+        self.assertEqual(len(detail['symptom_text']), 201)  # 자세히 보기는 그대로 200자
 
     def test_detail_is_only_mine(self):
         self.assertEqual(run_tool('get_my_version_detail', {'version_id': self.mine.id}, self.me)['menu'], '마카롱')
