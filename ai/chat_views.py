@@ -22,7 +22,7 @@ from bakings.models import Version
 from bakings.views import NOT_VERSION_OWNER, VERSION_NOT_FOUND
 from config.pagination import ListPagination
 
-from .chat import ChatFailed, make_title, reset_at, sse, stream_answer, used_today
+from .chat import ChatFailed, ChatTrace, make_title, reset_at, sse, stream_answer, used_today
 from .models import ChatMessage, ChatSession
 from .serializers import (
     ChatLimitSerializer,
@@ -178,8 +178,9 @@ def _reply_events(session, content, lock, asked_at):
     """SSE 이벤트를 차례로 만든다. 끝나면(끊겨도) 잠금을 푼다."""
     try:
         pieces = []
+        trace = ChatTrace()
         try:
-            for text in stream_answer(session, content):
+            for text in stream_answer(session, content, trace):
                 pieces.append(text)
                 yield sse('delta', {'text': text})
         except ChatFailed:
@@ -190,7 +191,7 @@ def _reply_events(session, content, lock, asked_at):
             yield sse('error', CHAT_LLM_ERROR)
             return
 
-        sources, used_tools = [], []  # 도구 호출이 붙으면 여기에 채운다
+        sources, used_tools = trace.sources, trace.used_tools
         with transaction.atomic():
             ChatMessage.objects.create(session=session, role=ChatMessage.Role.USER, content=content,
                                        created_at=asked_at)

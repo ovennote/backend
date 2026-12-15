@@ -107,3 +107,51 @@ def embed(text: str, *, account=None) -> list[float]:
         raise LLMError(f"GMS 임베딩 실패: {e}") from e
     record_usage("embed", model, res.usage.prompt_tokens if res.usage else 0, 0, account=account)
     return res.data[0].embedding
+
+
+def chat_stream(messages: list[dict], *, model: str | None = None, tools: list | None = None,
+                tool_choice: str = "auto", max_tokens: int = 500, temperature: float = 0.4, account=None):
+    """챗봇용 스트리밍 호출 1회 (OVENOTE-106). 답을 글자 조각으로 바로바로 넘긴다.
+
+    tools를 주면 AI가 글 대신 "이 도구를 써 줘"(tool_calls)라고 답할 수 있다.
+    → 도구가 필요 없는 질문은 이 호출 1번으로 끝난다(먼저 묻고 다시 부르는 것보다 크레딧이 덜 든다).
+
+    내보내는 것(차례로):
+      ("delta", "글 조각")                                    여러 번
+      ("tool_calls", [{"id", "name", "arguments"}, ...])        AI가 도구를 골랐을 때 마지막에 1번
+    다 받으면 AI 가계부(LlmUsage)에 feature=chat으로 1줄 적는다.
+    """
+    model = model or env("CHAT_MODEL", DEFAULT_MODEL)
+    options = {"tools": tools, "tool_choice": tool_choice} if tools else {}
+    try:
+        stream = get_client().chat.completions.create(
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+            stream_options={"include_usage": True},  # 마지막 조각에 토큰 수가 온다
+            messages=messages,
+            **options,
+        )
+        usage, calls = None, {}
+        for chunk in stream:
+            if chunk.usage:
+                usage = chunk.usage
+            for choice in chunk.choices or []:
+                delta = choice.delta
+                if getattr(delta, "content", None):
+                    yield "delta", delta.content
+                # 도구 부탁도 조각으로 온다: 같은 index끼리 이름·인자 글자를 이어 붙인다
+                for part in getattr(delta, "tool_calls", None) or []:
+                    call = calls.setdefault(part.index, {"id": "", "name": "", "arguments": ""})
+                    call["id"] = part.id or call["id"]
+                    if part.function is not None:
+                        call["name"] += part.function.name or ""
+                        call["arguments"] += part.function.arguments or ""
+    except Exception as e:  # 네트워크·키·크레딧 문제 모두 여기로
+        raise LLMError(f"GMS 호출 실패: {e}") from e
+    # 사용자가 중간에 창을 닫으면 여기까지 오지 않는다 (토큰 수는 맨 마지막 조각에 와서 알 수 없다)
+    record_usage("chat", model, usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0,
+                 account=account)
+    if calls:
+        yield "tool_calls", [calls[i] for i in sorted(calls)]
