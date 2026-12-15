@@ -169,6 +169,45 @@ class BaseRecipeSerializer(serializers.ModelSerializer):
         fields = ['recipeId', 'title', 'sourceType', 'sourceName', 'sourceUrl']
 
 
+# ---- 레시피 포크 (OVENOTE-126, API 명세 12장) ----
+
+FORK_TITLE_MAX = 100
+
+
+class ForkedFromSerializer(serializers.Serializer):
+    versionId = serializers.IntegerField(allow_null=True, help_text='원본 버전. 지워졌거나 요청한 사람이 볼 수 없으면 null')
+    authorNickname = serializers.CharField(help_text='가져올 때의 원본 작성자 닉네임 (원본이 지워져도 남음)')
+
+
+def forked_from(page, request):
+    """PageDetail.forkedFrom. 포크가 아니면 None.
+
+    원본 버전이 비공개로 바뀌거나 지워지면 링크(versionId)만 빼고 닉네임 출처는 남긴다(명세 12장).
+    """
+    if page.forked_from_version_id is None and not page.forked_from_nickname:
+        return None
+    version_id = page.forked_from_version_id
+    user = getattr(request, 'user', None)
+    if version_id is not None and (
+        user is None or not Version.objects.visible_to(user).filter(pk=version_id).exists()
+    ):
+        version_id = None
+    return {'versionId': version_id, 'authorNickname': page.forked_from_nickname}
+
+
+class ForkRequestSerializer(serializers.Serializer):
+    """POST /versions/{id}/fork/ — 제목은 선택. 비우면 '○○님 마카롱 따라하기'"""
+
+    title = serializers.CharField(max_length=FORK_TITLE_MAX, required=False, allow_blank=True)
+
+    def validate_title(self, value):
+        return value.strip()
+
+
+def fork_title(author_nickname, menu_name):
+    return f'{author_nickname}님 {menu_name} 따라하기'[:FORK_TITLE_MAX]
+
+
 class PageDetailSerializer(PageSummarySerializer):
     """POST·GET·PATCH /pages/{id}/ 응답 (API 명세 5장 PageDetail)"""
 
@@ -185,10 +224,9 @@ class PageDetailSerializer(PageSummarySerializer):
                   'baseRecipe', 'forkedFrom', 'overcomeBadge', 'versions', 'comparison',
                   'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
-    # 포크·비교 분석 모델 전까지 고정값
-    @extend_schema_field(OpenApiTypes.OBJECT)
+    @extend_schema_field(ForkedFromSerializer(allow_null=True))
     def get_forkedFrom(self, obj):
-        return None
+        return forked_from(obj, self.context.get('request'))
 
     @extend_schema_field(VersionSummarySerializer(many=True))
     def get_versions(self, obj):

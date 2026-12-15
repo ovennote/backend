@@ -61,10 +61,7 @@ class BakingPageQuerySet(models.QuerySet):
 
 
 class BakingPage(models.Model):
-    """메뉴별 베이킹 시리즈. 안에 ver1, ver2… 버전 게시글이 쌓인다 — ERD 수정안 7. BakingPage
-
-    포크(forked_from_version) 필드는 포크 작업(OVENOTE-126) 때 추가한다.
-    """
+    """메뉴별 베이킹 시리즈. 안에 ver1, ver2… 버전 게시글이 쌓인다 — ERD 수정안 7. BakingPage"""
 
     class Status(models.TextChoices):
         IN_PROGRESS = 'ing', '진행 중'
@@ -80,6 +77,12 @@ class BakingPage(models.Model):
         'recipes.Recipe', on_delete=models.SET_NULL, null=True, blank=True, related_name='pages',
         verbose_name='시작한 기본 레시피',
     )
+    # 남의 공개 버전에서 가져온 페이지 (OVENOTE-126). 원본 버전이 지워져도 닉네임으로 출처를 남긴다
+    forked_from_version = models.ForeignKey(
+        'Version', on_delete=models.SET_NULL, null=True, blank=True, related_name='forks',
+        verbose_name='가져온 원본 버전',
+    )
+    forked_from_nickname = models.CharField('원본 작성자 닉네임', max_length=20, blank=True)
     title = models.CharField('제목', max_length=100)
     cover_image_url = models.URLField('커버 이미지 URL', blank=True)
     goal = models.CharField('목표', max_length=200, blank=True)
