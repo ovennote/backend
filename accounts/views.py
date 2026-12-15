@@ -41,7 +41,7 @@ from .serializers import (
     normalize_email,
 )
 from .models import Follow, OvenProfile
-from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle
+from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle, TokenRefreshThrottle, UploadThrottle
 
 User = get_user_model()
 
@@ -64,6 +64,8 @@ class TokenRefreshView(PublicAPIView):
     simplejwt 기본 뷰는 `refresh`/`access` 키를 쓰지만, API 명세는
     `refreshToken`/`accessToken`(camelCase)이라 키만 바꿔 감싼다.
     """
+
+    throttle_classes = [TokenRefreshThrottle]
 
     @extend_schema(
         request=TokenRefreshRequestSerializer,
@@ -251,6 +253,7 @@ class ProfileImageView(APIView):
     """POST /api/v1/users/me/profile-image/ — 프로필 사진 업로드(교체)"""
 
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [UploadThrottle]
 
     @extend_schema(
         request={'multipart/form-data': ProfileImageSerializer},

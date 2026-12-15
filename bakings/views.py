@@ -11,6 +11,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
+from accounts.throttles import UploadThrottle
 from accounts.views import USER_NOT_FOUND, PublicAPIView
 from config.pagination import ListPagination
 
@@ -496,6 +497,7 @@ class ImageUploadView(APIView):
     """
 
     parser_classes = [MultiPartParser, FormParser]
+    throttle_classes = [UploadThrottle]
 
     @extend_schema(
         request={'multipart/form-data': ImageUploadSerializer},
