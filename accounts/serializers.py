@@ -1,9 +1,9 @@
-import uuid
-
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+
+from config.uploads import clean_image
 
 User = get_user_model()
 
@@ -171,9 +171,8 @@ class ProfileImageSerializer(serializers.Serializer):
         fmt = getattr(getattr(file, 'image', None), 'format', None)
         if fmt not in PROFILE_IMAGE_FORMATS:
             raise serializers.ValidationError('JPG, PNG, WEBP 사진만 올릴 수 있어요.')
-        # 원래 파일명은 개인 정보가 담길 수 있어 버리고 임의 이름으로 저장
-        file.name = f'{uuid.uuid4().hex}.{PROFILE_IMAGE_FORMATS[fmt]}'
-        return file
+        # 위치(GPS) 등 EXIF를 지우고 임의 이름으로 다시 저장 (OVENOTE-38, config/uploads.py)
+        return clean_image(file, fmt, PROFILE_IMAGE_FORMATS[fmt])
 
 
 class ProfileImageResponseSerializer(serializers.Serializer):

@@ -13,6 +13,8 @@ services:
     environment:
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080}
+      # 앞에 nginx(web) 하나 → 요청 제한이 nginx가 붙인 진짜 IP로 센다 (OVENOTE-38)
+      DJANGO_NUM_PROXIES: ${DJANGO_NUM_PROXIES:-1}
     volumes:
       - db:/var/lib/ovenote/db
       - media:/var/lib/ovenote/media

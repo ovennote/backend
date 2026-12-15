@@ -54,6 +54,26 @@ CSRF_TRUSTED_ORIGINS = env_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 # nginx가 넘겨 준 원래 프로토콜(https)을 믿는다 — 사진 절대 URL이 http로 나오지 않게
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
+# ---- 보안 (OVENOTE-38) ----
+# 앞단 프록시 수. 요청 제한(throttle)이 IP를 셀 때 X-Forwarded-For를 몇 칸까지 믿을지 정한다.
+#   0(기본): 프록시 없이 바로 받는 개발 서버 → 헤더를 무시하고 실제 접속 IP(REMOTE_ADDR)로 센다
+#   1: Docker의 nginx 하나 → nginx가 맨 끝에 붙인 IP만 믿는다
+# 정하지 않으면 DRF가 사용자가 보낸 X-Forwarded-For 전체를 IP로 써서, 값을 바꿔 보내면 로그인 제한을 피할 수 있었다
+NUM_PROXIES = int(os.environ.get('DJANGO_NUM_PROXIES', '0'))
+
+# HTTPS로 서비스할 때만 켠다(DJANGO_HTTPS=1). 지금 Docker는 http(8080)라 켜면 관리자 로그인이 안 된다
+HTTPS = env_bool('DJANGO_HTTPS', False)
+SESSION_COOKIE_SECURE = HTTPS   # 세션·CSRF 쿠키(관리자 화면)를 https에서만 보낸다
+CSRF_COOKIE_SECURE = HTTPS
+# HSTS: 브라우저가 한동안 https로만 접속하게 한다. 한번 켜면 되돌리기 어려워 값은 직접 정한다(예: 3600부터)
+SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0')) if HTTPS else 0
+# http→https 이동은 nginx가 맡는다(앞단에서 하는 게 일반적). Django가 할 때만 켠다
+SECURE_SSL_REDIRECT = HTTPS and env_bool('DJANGO_SSL_REDIRECT', False)
+# 아래 셋은 Django 기본값과 같지만 보안 점검표에 남기려고 적어 둔다
+SECURE_CONTENT_TYPE_NOSNIFF = True      # 사진을 스크립트로 해석하지 못하게
+X_FRAME_OPTIONS = 'DENY'                # 다른 사이트가 iframe으로 감싸 클릭을 가로채지 못하게
+SECURE_REFERRER_POLICY = 'same-origin'  # 다른 사이트로 나갈 때 주소(페이지 id 등)를 넘기지 않는다
+
 
 # Application definition
 
@@ -166,8 +186,9 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # 이메일 로그인 커스텀 회원 모델 (첫 migrate 전에 지정해야 함)
 AUTH_USER_MODEL = 'accounts.User'
 
-# 프론트(Vite) 주소에서 오는 요청 허용
-CORS_ALLOWED_ORIGINS = ['http://localhost:5173']
+# 프론트(Vite) 주소에서 오는 요청 허용. Docker는 nginx가 같은 주소로 묶어 CORS가 필요 없다.
+# 프론트를 다른 주소에 따로 올리면 DJANGO_CORS_ALLOWED_ORIGINS=https://... 로 정한다(* 는 쓰지 않는다)
+CORS_ALLOWED_ORIGINS = env_list('DJANGO_CORS_ALLOWED_ORIGINS') or ['http://localhost:5173']
 
 REST_FRAMEWORK = {
     # 로그인은 JWT로 확인
@@ -182,11 +203,17 @@ REST_FRAMEWORK = {
         'django_filters.rest_framework.DjangoFilterBackend',
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
+    # IP를 셀 때 믿을 프록시 수 (위 NUM_PROXIES 설명)
+    'NUM_PROXIES': NUM_PROXIES,
     # 뷰에서 throttle_classes로 지정한 API에만 적용되는 IP당 요청 제한
     'DEFAULT_THROTTLE_RATES': {
         'check_duplicate': '30/min',
         'signup': '20/hour',
         'login': '10/min',
+        # 토큰 재발급(IP당). 화면은 30분에 한 번꼴로 부른다 → 넉넉하게
+        'token_refresh': '30/min',
+        # 사진 올리기(사용자당). 한 번에 5장까지라 정상 사용은 분에 몇 번이면 충분하다 (저장 공간 보호)
+        'upload': '20/min',
         # 날씨 조회는 기상청 일일 호출 한도를 지키려고 로그인 사용자당 제한
         'weather': '30/min',
         # AI 분석은 GMS 크레딧을 쓰므로 사용자당 횟수를 묶는다

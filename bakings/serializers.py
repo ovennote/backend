@@ -1,5 +1,3 @@
-import uuid
-
 from django.core.exceptions import ObjectDoesNotExist
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
@@ -8,6 +6,7 @@ from rest_framework import serializers
 from accounts.serializers import UserSummarySerializer
 from ai.runner import content_hash
 from ai.serializers import AnalysisResultSerializer
+from config.uploads import clean_image
 from recipes.models import Recipe
 
 from .compare import MAX_COMPARE, MIN_COMPARE
@@ -585,9 +584,8 @@ class ImageUploadSerializer(serializers.Serializer):
             fmt = getattr(getattr(file, 'image', None), 'format', None)
             if fmt not in VERSION_IMAGE_FORMATS:
                 raise serializers.ValidationError('JPG, PNG 사진만 올릴 수 있어요.')
-            # 원래 파일명은 개인 정보가 담길 수 있어 버리고 임의 이름으로 저장
-            file.name = f'{uuid.uuid4().hex}.{VERSION_IMAGE_FORMATS[fmt]}'
-        return files
+        # 위치(GPS) 등 EXIF를 지우고 임의 이름으로 다시 저장 (OVENOTE-38, config/uploads.py)
+        return [clean_image(file, file.image.format, VERSION_IMAGE_FORMATS[file.image.format]) for file in files]
 
 
 class WeatherQuerySerializer(serializers.Serializer):
