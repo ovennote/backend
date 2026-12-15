@@ -36,6 +36,7 @@ from .serializers import (
     SignupSerializer,
     TokenRefreshRequestSerializer,
     TokenRefreshResponseSerializer,
+    UserProfileSerializer,
     UserSummarySerializer,
     normalize_email,
 )
@@ -357,6 +358,30 @@ class UserFollowView(APIView):
             return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
         Follow.objects.filter(follower=request.user, following=target).delete()
         return Response(follow_state(target, request.user))
+
+
+# ---- 남의 프로필 (OVENOTE-62, API 명세 1장) ----
+
+
+class UserProfileView(APIView):
+    """GET /api/v1/users/{userId}/ — 프로필 조회. 로그인하지 않아도 볼 수 있고, 로그인하면 isFollowing이 붙는다.
+
+    pageCount는 GET /users/{userId}/pages/ 목록의 total과 같은 기준(남에게는 공개 버전이 있는 페이지만).
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(responses={200: UserProfileSerializer, 404: ErrorSerializer}, tags=['users'])
+    def get(self, request, user_id):
+        target = _active_user(user_id)
+        if target is None:
+            return Response(USER_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        state = follow_state(target, request.user)
+        target.isFollowing = state['isFollowing']
+        target.followerCount = state['followerCount']
+        target.followingCount = state['followingCount']
+        target.pageCount = target.pages.visible_to(request.user).count()
+        return Response(UserProfileSerializer(target, context={'request': request}).data)
 
 
 class _FollowListView(APIView):
