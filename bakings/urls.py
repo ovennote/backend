@@ -13,6 +13,8 @@ urlpatterns = [
     path('pages/<int:page_id>/versions/', views.PageVersionCreateView.as_view(), name='version-create'),
     path('pages/<int:page_id>/compare/', views.PageCompareView.as_view(), name='page-compare'),
     path('versions/<int:version_id>/', views.VersionDetailView.as_view(), name='version-detail'),
+    path('versions/<int:version_id>/fork/', views.VersionForkView.as_view(), name='version-fork'),
+    path('versions/<int:version_id>/forks/', views.VersionForkListView.as_view(), name='version-forks'),
     path('versions/<int:version_id>/visibility/', views.VersionVisibilityView.as_view(),
          name='version-visibility'),
     path('images/', views.ImageUploadView.as_view(), name='image-upload'),

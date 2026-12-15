@@ -17,6 +17,8 @@ from config.pagination import ListPagination
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 from .compare import diff_fields
 from .serializers import (
+    ForkRequestSerializer,
+    fork_title,
     CompareQuerySerializer,
     CompareSerializer,
     ImageUploadSerializer,
@@ -388,6 +390,79 @@ class PageCompareView(APIView):
             'ratings': list(visible.order_by('version_no', 'id').only('id', 'version_no', 'rating')),
         }
         return Response(CompareSerializer(data, context={'request': request}).data)
+
+
+# ---- 레시피 포크 (OVENOTE-126, API 명세 12장) ----
+
+CANNOT_FORK_OWN = {'code': 'CANNOT_FORK_OWN', 'message': '내 기록은 가져올 수 없어요. 다음 버전으로 이어서 기록해 주세요.'}
+
+
+class VersionForkView(APIView):
+    """POST /api/v1/versions/{versionId}/fork/ — 남의 공개 버전에서 내 새 페이지를 만든다.
+
+    페이지(메뉴·제목·출처)만 만든다. ver.1은 증상·결과 메모가 필수라 아직 굽기 전에 서버가 만들 수 없어서,
+    기본 레시피로 시작하기(OVENOTE-143)처럼 화면이 원본 버전의 재료·과정·굽기를 ver.1 작성 폼에 채운다.
+    """
+
+    @extend_schema(
+        request=ForkRequestSerializer,
+        responses={201: PageDetailSerializer, 400: ErrorSerializer, 404: ErrorSerializer},
+        tags=['fork'],
+    )
+    def post(self, request, version_id):
+        # 남의 비공개 버전은 visible_to에서 빠져 404 (존재 자체를 숨김)
+        version = (
+            Version.objects.visible_to(request.user).select_related('page__user', 'page__menu')
+            .filter(pk=version_id).first()
+        )
+        if version is None:
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if version.page.user_id == request.user.id:
+            return Response(CANNOT_FORK_OWN, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = ForkRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        author, menu = version.page.user, version.page.menu
+        page = BakingPage.objects.create(
+            user=request.user,
+            menu=menu,
+            title=serializer.validated_data.get('title') or fork_title(author.nickname, menu.name),
+            forked_from_version=version,
+            forked_from_nickname=author.nickname,
+        )
+        return Response(PageDetailSerializer(page, context={'request': request}).data,
+                        status=status.HTTP_201_CREATED)
+
+
+class VersionForkListView(generics.ListAPIView):
+    """GET /api/v1/versions/{versionId}/forks/?page&size — 이 버전을 가져간 페이지 (요청한 사람이 볼 수 있는 것만, 최신순)"""
+
+    serializer_class = PageSummarySerializer
+    pagination_class = ListPagination
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('page', int, required=False),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+        ],
+        responses={200: PageSummarySerializer(many=True), 404: ErrorSerializer},
+        tags=['fork'],
+    )
+    def get(self, request, version_id):
+        if not Version.objects.visible_to(request.user).filter(pk=version_id).exists():
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return self.list(request)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return BakingPage.objects.none()
+        # 버전 수·배지는 PageSummarySerializer가 요청한 사람 기준으로 센다(visible_to의 JOIN과 Count를 섞지 않음)
+        return (
+            _page_queryset().visible_to(self.request.user)
+            .filter(forked_from_version_id=self.kwargs['version_id'])
+            .order_by('-created_at', '-id')
+        )
 
 
 class VersionVisibilityView(APIView):
