@@ -199,6 +199,8 @@ class CommandTests(SimilarTestBase):
         self.add(self.me, self.macaron, '비공개', [self.no_pied], is_public=False)
         out = self.run_command('--dry-run')
         self.assertIn('공개 버전 1개', out)
+        text = similar.version_text(Version.objects.get(symptom_text='피에 없음'))
+        self.assertIn(f'예상 토큰 약 {round(len(text) * 1.3):,}', out)  # 글자 수 × 1.3
         self.embed.assert_not_called()
 
     def test_index_then_skip_and_clean(self):

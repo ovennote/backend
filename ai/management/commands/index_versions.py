@@ -10,6 +10,8 @@ from ai.services.similar import _key, get_index, index_version, version_text
 from ai.services.usage import calc_credits
 from bakings.models import Version
 
+TOKENS_PER_CHAR = 1.3
+
 
 class Command(BaseCommand):
     help = "공개 버전 글을 '나도 같은 실패' 검색 책장에 넣는다(GMS 임베딩 사용)."
@@ -24,7 +26,8 @@ class Command(BaseCommand):
         )
         if dry_run:
             texts = [version_text(v) for v in versions]
-            tokens = sum(len(t) for t in texts)  # 한국어는 글자 1개 ≈ 토큰 1개로 넉넉하게 잡는다
+            # 한국어는 글자보다 토큰이 약 1.3배 많아서 글자 수에 1.3을 곱한다 (2026-12-15 실제 시험: 글자 286 → 토큰 약 340)
+            tokens = round(sum(len(t) for t in texts) * TOKENS_PER_CHAR)
             credits = calc_credits("text-embedding-3-small", tokens, 0)
             self.stdout.write(f"공개 버전 {len(texts)}개, 예상 토큰 약 {tokens:,}, 예상 크레딧 약 {credits:.3f}"
                               " (이미 들어간 글은 건너뛰므로 실제로는 더 적어요)")
