@@ -13,6 +13,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.generics import ListAPIView
+from rest_framework.renderers import BaseRenderer, JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -38,6 +39,21 @@ CHAT_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '몽실이가 답하지 못했
 
 # 같은 대화에 동시에 두 번 보내지 않게 잠근다. 답 하나(최대 500토큰) 스트리밍 시간보다 넉넉하게
 LOCK_SECONDS = 120
+
+
+class EventStreamRenderer(BaseRenderer):
+    """브라우저가 `Accept: text/event-stream`으로 보내도 406이 나지 않게 한다.
+
+    답 스트림은 StreamingHttpResponse가 직접 쓰므로, 이 렌더러는 스트림을 열기 전의 에러(400·404·409·429)만 그린다.
+    본문은 JSON 그대로라 화면은 res.json()으로 읽는다.
+    """
+
+    media_type = 'text/event-stream'
+    format = 'sse'
+    charset = 'utf-8'
+
+    def render(self, data, accepted_media_type=None, renderer_context=None):
+        return JSONRenderer().render(data)
 
 
 def _limit_error():
@@ -110,6 +126,7 @@ class ChatMessageListCreateView(ListAPIView):
 
     serializer_class = ChatMessageSerializer
     pagination_class = ListPagination
+    renderer_classes = [JSONRenderer, EventStreamRenderer]
 
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):

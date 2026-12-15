@@ -79,8 +79,8 @@ class ChatTestBase(TestCase):
         self.assertEqual(res.status_code, 201, res.content)
         return res.json()['sessionId']
 
-    def send(self, session_id, content='반죽이 너무 부드러운데 지금 구워도 될까?'):
-        return self.client.post(messages_url(session_id), {'content': content}, format='json')
+    def send(self, session_id, content='반죽이 너무 부드러운데 지금 구워도 될까?', **headers):
+        return self.client.post(messages_url(session_id), {'content': content}, format='json', **headers)
 
 
 class SessionTests(ChatTestBase):
@@ -167,6 +167,23 @@ class MessageStreamTests(ChatTestBase):
         session = ChatSession.objects.get(pk=session_id)
         self.assertEqual(session.title, '반죽이 너무 부드러운데 지금 구워도 될까?')
         self.assertEqual(session.last_message_at, reply.created_at)
+
+    def test_browser_accept_header(self):
+        # 브라우저 fetch는 Accept: text/event-stream으로 보낸다 → 406이 아니라 스트림
+        session_id = self.start()
+        res = self.send(session_id, HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([e for e, _ in read_events(res)][-2:], ['meta', 'done'])
+
+    @override_settings(CHAT_DAILY_LIMIT=0)
+    def test_error_before_stream_is_json_even_for_sse_accept(self):
+        session_id = self.start()
+        res = self.send(session_id, HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 429)
+        self.assertEqual(json.loads(res.content)['code'], 'CHAT_LIMIT_EXCEEDED')
+        res = self.send(session_id, '', HTTP_ACCEPT='text/event-stream')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('content', json.loads(res.content))
 
     def test_title_is_first_question_trimmed(self):
         session_id = self.start()
