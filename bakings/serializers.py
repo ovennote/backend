@@ -10,6 +10,7 @@ from ai.runner import content_hash
 from ai.serializers import AnalysisResultSerializer
 from recipes.models import Recipe
 
+from .compare import MAX_COMPARE, MIN_COMPARE
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
 
 
@@ -454,6 +455,75 @@ class VersionDetailSerializer(serializers.ModelSerializer):
         """분석 뒤 분석 입력값이 바뀌었으면 True → '재분석' 버튼"""
         analysis = self._analysis(obj)
         return bool(analysis and analysis.content_hash != content_hash(obj))
+
+
+# ---- 버전 나란히 비교 (OVENOTE-101, API 명세 9장) ----
+
+
+class CompareQuerySerializer(serializers.Serializer):
+    """GET /pages/{pageId}/compare/?versionIds=101,102"""
+
+    versionIds = serializers.CharField()
+
+    def validate_versionIds(self, value) -> list[int]:
+        parts = [p.strip() for p in value.split(',') if p.strip()]
+        if not all(p.isdigit() for p in parts):
+            raise serializers.ValidationError('버전 번호(id)를 쉼표로 이어 보내 주세요.')
+        ids = list(dict.fromkeys(int(p) for p in parts))  # 중복은 한 번만
+        if not MIN_COMPARE <= len(ids) <= MAX_COMPARE:
+            raise serializers.ValidationError(f'비교할 버전을 {MIN_COMPARE}~{MAX_COMPARE}개 골라 주세요.')
+        return ids
+
+
+class CompareVersionSerializer(serializers.ModelSerializer):
+    """비교 표의 한 열. VersionDetail에서 비교에 필요한 것만"""
+
+    versionId = serializers.IntegerField(source='id')
+    versionNo = serializers.IntegerField(source='version_no')
+    isPublic = serializers.BooleanField(source='is_public')
+    thumbnailUrl = serializers.SerializerMethodField()
+    bake = serializers.SerializerMethodField()
+    environment = serializers.SerializerMethodField()
+    symptoms = serializers.SerializerMethodField()
+    symptomText = serializers.CharField(source='symptom_text')
+    createdAt = serializers.DateTimeField(source='created_at')
+
+    class Meta:
+        model = Version
+        fields = [
+            'versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'ingredients', 'steps', 'bake',
+            'environment', 'goal', 'symptoms', 'symptomText', 'rating', 'createdAt',
+        ]
+
+    def get_thumbnailUrl(self, obj) -> str | None:
+        photos = list(obj.photos.all())
+        return _photo_url(photos[0], self.context.get('request')) if photos else None
+
+    @extend_schema_field(BakeSerializer)
+    def get_bake(self, obj):
+        return VersionDetailSerializer.get_bake(self, obj)
+
+    @extend_schema_field(EnvironmentSerializer(allow_null=True))
+    def get_environment(self, obj):
+        return VersionDetailSerializer.get_environment(self, obj)
+
+    @extend_schema_field(VersionSymptomSerializer(many=True))
+    def get_symptoms(self, obj):
+        return VersionSymptomSerializer(obj.symptoms.all().order_by('versionsymptom__id'), many=True).data
+
+
+class CompareRatingSerializer(serializers.Serializer):
+    versionId = serializers.IntegerField(source='id')
+    versionNo = serializers.IntegerField(source='version_no')
+    rating = serializers.IntegerField(allow_null=True)
+
+
+class CompareSerializer(serializers.Serializer):
+    """응답: 고른 버전(버전 번호 순) + 바뀐 칸 + 별점 추이(볼 수 있는 모든 버전)"""
+
+    versions = CompareVersionSerializer(many=True)
+    diffFields = serializers.ListField(child=serializers.CharField())
+    ratings = CompareRatingSerializer(many=True)
 
 
 class VersionVisibilitySerializer(serializers.Serializer):
