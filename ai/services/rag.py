@@ -79,3 +79,31 @@ def search_knowledge(
             hits.append((score, doc))
     hits.sort(key=lambda h: h[0], reverse=True)
     return (pinned + [doc for _, doc in hits])[:k]
+
+
+def _title(meta: dict, doc: str) -> str:
+    """출처 칩에 보일 짧은 제목. 예: "[마카롱] 피에 없음", "NCS 과자류제품 개발 p.25", "재료 교재 · 제과제빵에서의 감미료"."""
+    source = meta.get("source") or "자료"
+    if source == "팀 시드":
+        return doc.split(" - ", 1)[0].replace(" 증상:", "")[:60]
+    if source == "NCS 학습모듈":
+        module = (meta.get("file") or "").rsplit(".", 1)[0].rsplit("_", 1)[-1].replace("+", " ")
+        return f"NCS {module} p.{meta.get('page_start')}"[:60]
+    return f"{source} · {meta.get('heading') or ''}"[:60]
+
+
+def search_documents(query: str, k: int = 4, source: str | None = None, account=None) -> list[dict]:
+    """챗봇용 검색 (OVENOTE-107). 실패 자료만 고르지 않고, 출처 칩에 쓸 id·title도 함께 돌려준다.
+
+    source: 벡터DB의 source 값("팀 시드", "NCS 학습모듈", "재료 교재")으로 좁힐 때. GMS 임베딩 1회를 쓴다.
+    """
+    res = get_collection().query(
+        query_embeddings=[embed(query, account=account)],
+        n_results=k,
+        where={"source": source} if source else None,
+        include=["documents", "metadatas"],
+    )
+    return [
+        {"id": doc_id, "title": _title(meta or {}, doc), "text": doc}
+        for doc_id, doc, meta in zip(res["ids"][0], res["documents"][0], res["metadatas"][0])
+    ]

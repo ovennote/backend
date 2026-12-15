@@ -349,3 +349,80 @@ class ContextTests(ChatTestBase):
         self.assertEqual(len(history), 12)
         self.assertEqual(history[0], {'role': 'user', 'content': '질문2'})
         self.assertEqual(history[-1], {'role': 'assistant', 'content': '답7'})
+
+
+def fake_tool_call(name, arguments, call_id='call_1', usage=(800, 20)):
+    """AI가 글 대신 '이 도구를 써 줘'라고 답하는 스트림 흉내. 이름과 인자가 조각나서 온다."""
+    def part(**kw):
+        tool = SimpleNamespace(index=0, id=kw.get('id'), function=SimpleNamespace(name=kw.get('name'),
+                                                                                  arguments=kw.get('arguments')))
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content=None,
+                                                                                          tool_calls=[tool]))])
+    half = len(arguments) // 2
+    chunks = [part(id=call_id, name=name, arguments=arguments[:half]), part(arguments=arguments[half:])]
+    chunks.append(SimpleNamespace(usage=SimpleNamespace(prompt_tokens=usage[0], completion_tokens=usage[1]),
+                                  choices=[]))
+    return iter(chunks)
+
+
+@override_settings(LLM_MOCK='')
+class ToolCallTests(ChatTestBase):
+    """도구 연결 (OVENOTE-106). 가짜 GMS가 차례대로 답한다."""
+
+    def run_chat(self, *replies, content='질문'):
+        client = mock.MagicMock()
+        client.chat.completions.create.side_effect = list(replies)
+        session_id = self.start()
+        with mock.patch('ai.services.llm.get_client', return_value=client):
+            events = read_events(self.send(session_id, content=content))
+        return events, client.chat.completions.create.call_args_list
+
+    def test_answer_without_tools_is_one_call(self):
+        events, calls = self.run_chat(fake_stream('버터가 ', '부드러워야 공기를 품어요.'))
+        self.assertEqual(len(calls), 1)  # 도구가 필요 없으면 호출 1번
+        self.assertEqual(calls[0].kwargs['tool_choice'], 'auto')
+        self.assertIn('[도구 쓰는 법]', calls[0].kwargs['messages'][0]['content'])
+        meta = dict(events)['meta']
+        self.assertEqual((meta['sources'], meta['usedTools']), ([], []))
+
+    def test_search_then_answer(self):
+        docs = [{'id': 'seed::1::1', 'title': '[마카롱] 피에 없음', 'text': '건조 부족'},
+                {'id': 'seed::1::1', 'title': '[마카롱] 피에 없음', 'text': '건조 부족'}]
+        with mock.patch('ai.services.rag.search_documents', return_value=docs):
+            events, calls = self.run_chat(fake_tool_call('search_baking_knowledge', '{"query": "피에"}'),
+                                          fake_stream('건조가 부족했을 수 있어요.'))
+        self.assertEqual(len(calls), 2)
+        sent = calls[1].kwargs['messages']
+        self.assertEqual(sent[-2]['tool_calls'][0]['function'],
+                         {'name': 'search_baking_knowledge', 'arguments': '{"query": "피에"}'})
+        self.assertEqual((sent[-1]['role'], sent[-1]['tool_call_id']), ('tool', 'call_1'))
+        meta = dict(events)['meta']
+        self.assertEqual(meta['usedTools'], ['search_baking_knowledge'])
+        self.assertEqual(meta['sources'], [{'id': 'seed::1::1', 'title': '[마카롱] 피에 없음'}])  # 중복 없이
+        reply = ChatMessage.objects.get(role='assistant')
+        self.assertEqual((reply.used_tools, reply.sources), (meta['usedTools'], meta['sources']))
+        self.assertEqual(list(LlmUsage.objects.values_list('feature', flat=True)), ['chat', 'chat'])  # 호출마다 1줄
+
+    def test_history_is_mine_only(self):
+        events, calls = self.run_chat(fake_tool_call('get_my_bake_history', '{"limit": 5}'),
+                                      fake_stream('지난번엔 많이 퍼졌어요.'))
+        result = json.loads(calls[1].kwargs['messages'][-1]['content'])
+        self.assertEqual([v['version_id'] for v in result['versions']], [self.version.id])  # 남의 글 없음
+
+    def test_others_version_detail_is_error(self):
+        args = json.dumps({'version_id': self.other_public.id})
+        events, calls = self.run_chat(fake_tool_call('get_my_version_detail', args), fake_stream('찾을 수 없어요.'))
+        self.assertEqual(json.loads(calls[1].kwargs['messages'][-1]['content']), {'error': '내 기록에서 찾을 수 없어요'})
+        self.assertNotIn('탔어요', calls[1].kwargs['messages'][-1]['content'])
+
+    def test_tool_rounds_are_limited(self):
+        ask = lambda: fake_tool_call('get_my_bake_history', '{}')  # noqa: E731
+        events, calls = self.run_chat(ask(), ask(), fake_stream('도구 없이 답할게요.'))
+        self.assertEqual([c.kwargs['tool_choice'] for c in calls], ['auto', 'auto', 'none'])
+        self.assertEqual(dict(events)['meta']['usedTools'], ['get_my_bake_history'])
+
+    def test_failure_after_tool_sends_error(self):
+        events, calls = self.run_chat(fake_tool_call('get_my_bake_history', '{}'), RuntimeError('network down'))
+        self.assertEqual([e for e, _ in events], ['error'])
+        self.assertFalse(ChatMessage.objects.exists())
+        self.assertEqual(LlmUsage.objects.count(), 1)  # 첫 호출은 답을 받았으니 크레딧이 나갔다 → 적는다

@@ -2,7 +2,7 @@
 
 흐름: ① 컨텍스트(오븐 메모 · 보고 있는 내 버전 · 최근 대화) → GMS 스트리밍 호출 → 글 조각(delta)을 바로 넘긴다.
 - 남의 글은 보지 않는다: 버전 정보는 대화를 만든 사람의 버전일 때만 넣는다.
-- 도구 호출(지식 검색 · 내 지난 기록 조회)은 아직 없다 → sources · usedTools는 빈 목록.
+- 도구 호출(OVENOTE-106): AI가 고르면 지식 검색 · 내 지난 기록 · 날씨 도구를 쓰고(최대 2라운드), 쓴 도구와 찾은 자료를 남긴다.
 - LLM_MOCK이 켜져 있으면 GMS를 부르지 않고 고정 답을 조각내서 흘려보낸다(화면 개발·E2E용, 크레딧 0).
 """
 import json
@@ -14,6 +14,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .models import ChatMessage
+from .services.prompts import CHAT_TOOLS_RULE
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ HISTORY_TURNS = 6          # 최근 대화 6턴(질문+답 6쌍)만 넣는다. �
 MAX_TOKENS = 500           # 답 길이 상한 (AI 설계안 4장)
 TITLE_LENGTH = 40          # 대화 목록 제목 = 첫 질문 앞부분
 MOCK_DELAY = 0.03          # 목 답 조각 사이 간격(초). 화면에서 글자가 흘러나오는 모습을 확인하려고
+MAX_TOOL_ROUNDS = 2        # 도구를 쓰고 다시 묻는 횟수 상한. 넘으면 도구 없이 답하게 한다(크레딧·시간 보호)
 
 CHAT_SYSTEM = """
 [역할]
@@ -46,6 +48,22 @@ BAKING_NOW_RULE = """
 [지금 굽는 중]
 사용자가 지금 이 기록대로 만들고 있어. 3문장 이내로, 지금 당장 할 행동을 먼저, 수치로 답해.
 """.strip()
+
+
+class ChatTrace:
+    """답 하나를 만드는 동안 쓴 도구와 찾은 자료 (SSE meta의 usedTools · sources, ChatMessage에 저장)."""
+
+    def __init__(self):
+        self.used_tools = []
+        self.sources = []
+
+    def add(self, name, result):
+        if name not in self.used_tools:
+            self.used_tools.append(name)
+        for doc in result.get('documents') or []:
+            source = {'id': doc['id'], 'title': doc['title']}
+            if source not in self.sources:
+                self.sources.append(source)
 
 
 class ChatFailed(Exception):
@@ -115,7 +133,7 @@ def recent_history(session) -> list[dict]:
 
 def build_messages(session, content: str) -> list[dict]:
     return [
-        {'role': 'system', 'content': CHAT_SYSTEM},
+        {'role': 'system', 'content': f'{CHAT_SYSTEM}\n\n{CHAT_TOOLS_RULE}'},
         {'role': 'system', 'content': build_context(session)},
         *recent_history(session),
         {'role': 'user', 'content': content},
@@ -134,48 +152,50 @@ def _mock_stream(session, content):
         yield text[i:i + step]
 
 
-def _gms_stream(session, content):
-    """GMS 스트리밍 호출. 다 받은 뒤 AI 가계부(LlmUsage)에 1줄 적는다."""
-    from .services.llm import DEFAULT_MODEL, LLMError, env, get_client
-    from .services.usage import record_usage
+def _gms_stream(session, content, trace):
+    """GMS 스트리밍 호출 + 도구 (OVENOTE-106).
 
-    model = env('CHAT_MODEL', DEFAULT_MODEL)
+    1) 도구 설명서와 함께 묻는다 → 도구가 필요 없으면 그대로 글이 흘러나오고 끝 (호출 1번)
+    2) AI가 도구를 고르면 우리 코드가 실행(run_tool)하고, 결과를 붙여 다시 묻는다
+    3) 2라운드를 넘으면 tool_choice=none으로 "이제 도구 없이 답해"라고 한다
+    호출마다 AI 가계부(LlmUsage)에 1줄씩 적힌다(chat_stream).
+    """
+    from .services.chat_tools import TOOLS, run_tool
+    from .services.llm import LLMError, chat_stream
+
+    messages = build_messages(session, content)
     try:
-        stream = get_client().chat.completions.create(
-            model=model,
-            temperature=0.4,
-            max_tokens=MAX_TOKENS,
-            stream=True,
-            stream_options={'include_usage': True},  # 마지막 조각에 토큰 수가 온다
-            messages=build_messages(session, content),
-        )
-        usage = None
-        for chunk in stream:
-            if chunk.usage:
-                usage = chunk.usage
-            for choice in chunk.choices or []:
-                text = getattr(choice.delta, 'content', None)
-                if text:
-                    yield text
+        for round_no in range(MAX_TOOL_ROUNDS + 1):
+            calls = []
+            for kind, value in chat_stream(
+                messages, tools=TOOLS, tool_choice='none' if round_no == MAX_TOOL_ROUNDS else 'auto',
+                max_tokens=MAX_TOKENS, account=session.user,
+            ):
+                if kind == 'delta':
+                    yield value
+                else:
+                    calls = value
+            if not calls:
+                return
+            messages.append({'role': 'assistant', 'content': None, 'tool_calls': [
+                {'id': c['id'], 'type': 'function', 'function': {'name': c['name'], 'arguments': c['arguments']}}
+                for c in calls
+            ]})
+            for call in calls:
+                result = run_tool(call['name'], call['arguments'], session.user)  # 내 기록만 본다(chat_tools.py)
+                trace.add(call['name'], result)
+                messages.append({'role': 'tool', 'tool_call_id': call['id'],
+                                 'content': json.dumps(result, ensure_ascii=False)})
     except LLMError as e:
         raise ChatFailed(str(e)) from e
-    except Exception as e:  # 네트워크·키·크레딧 문제 모두 여기로
-        raise ChatFailed(f'GMS 호출 실패: {e}') from e
-    # 실패한 호출은 적지 않는다(ERD 14장). 사용자가 중간에 창을 닫으면 여기까지 오지 않는다
-    record_usage(
-        'chat', model,
-        usage.prompt_tokens if usage else 0,
-        usage.completion_tokens if usage else 0,
-        account=session.user,
-    )
 
 
-def stream_answer(session, content):
-    """답 조각을 차례로 돌려준다. 실패하면 ChatFailed."""
+def stream_answer(session, content, trace=None):
+    """답 조각을 차례로 돌려준다. 실패하면 ChatFailed. trace에 쓴 도구와 찾은 자료가 쌓인다."""
     if settings.LLM_MOCK:
         yield from _mock_stream(session, content)
     else:
-        yield from _gms_stream(session, content)
+        yield from _gms_stream(session, content, trace if trace is not None else ChatTrace())
 
 
 def sse(event: str, data: dict) -> str:
