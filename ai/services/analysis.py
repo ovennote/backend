@@ -140,7 +140,9 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
       (시험에서 "굽는 시간의 50%"가 "50분"의 근거로 잘못 통과한 적이 있어서 단위까지 맞춘다)
       Y는 참고자료에서 가져오라고 지시서 3번에 적었으므로, 사용자 기록 숫자는 근거로 치지 않는다.
     - 화살표 없는 줄(예: "막이 생길 때까지 치대세요")은 그대로 둔다.
-    - 다 빠지면 화살표 없는 줄만 남기고, 그것도 없으면 원래 목록을 그대로 돌려준다(빈 답은 안 만든다).
+    - 다 빠져도 되살리지 않는다. 개선 0개로 원인만 보여 주는 게 지어낸 숫자를 보여 주는 것보다 안전하다
+      (시험에서 "5분 → 10분", "50분 → 60분" 두 줄이 다 빠질 때 원래 답으로 되돌려 숫자가 그대로 나간 적이 있다).
+      개선 0개는 지시서 규칙 8번과 parse_analysis_result(개선 0~2개)가 원래 허용하는 모양이다.
     돌려주는 것: (남길 줄, 뺀 줄)
     """
     evidence = _quantities("\n".join(knowledge))
@@ -160,8 +162,6 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
         )
         (kept if ok else dropped).append(line)
 
-    if not kept:
-        return list(improvements), []  # 다 빠지면 빈 답이 되니 손대지 않는다
     return kept, dropped
 
 

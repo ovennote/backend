@@ -401,12 +401,14 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertEqual(result['improvements'], ['굽기 온도 170℃ → 160℃'])
         self.assertEqual(result['dropped_improvements'], [])
 
-    def test_all_dropped_keeps_original(self):
-        """다 빠지면 빈 답이 되니 원래 줄을 그대로 둔다."""
-        answer = {'type': 'result', 'cause': '발효가 부족했어요', 'improvements': ['2차 발효 40분 → 50분']}
+    def test_all_dropped_leaves_no_improvements(self):
+        """다 빠지면 되살리지 않고 개선 0개로 원인만 남긴다 (지어낸 숫자보다 없는 게 안전)."""
+        answer = {'type': 'result', 'cause': '반죽이 부족했어요',
+                  'improvements': ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분']}
         result, _, _ = self.run_analysis(answer, knowledge=('얇은 막까지 반죽',))
-        self.assertEqual(result['improvements'], ['2차 발효 40분 → 50분'])
-        self.assertEqual(result['dropped_improvements'], [])
+        self.assertEqual(result['cause'], '반죽이 부족했어요')
+        self.assertEqual(result['improvements'], [])
+        self.assertEqual(result['dropped_improvements'], ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분'])
 
     def test_number_ranges(self):
         from ai.services.analysis import check_improvement_numbers
