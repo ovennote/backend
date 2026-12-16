@@ -4,6 +4,7 @@
 이 파일은 "AI에게 무엇을 보낼지, 받은 답이 맞는 모양인지"까지만 맡는다.
 DB 저장(AIAnalysis)과 API는 [BE] 이슈(OVENOTE-86, 90)에서 한다.
 """
+import re
 
 
 def _ingredient_line(item) -> str:
@@ -97,6 +98,17 @@ def parse_analysis_result(data: dict) -> dict:
     raise AnalysisFormatError(f"알 수 없는 type: {kind!r}")
 
 
+def _plain(text: str) -> str:
+    """띄어쓰기·문장부호를 뺀 글자만. '"부피 작음".'과 '부피 작음'을 같게 본다."""
+    return re.sub(r"[\W_]+", "", text)
+
+
+def drop_tag_clues(clues: list, tag_names: list) -> list:
+    """단서 중 증상 태그 이름을 그대로 옮긴 것은 뺀다 (v7 안전망). 태그는 결과 모양이지 만든 과정 단서가 아니다."""
+    tags = {_plain(name) for name in tag_names}
+    return [c for c in clues if _plain(c) not in tags]
+
+
 def analyze_version(version) -> dict:
     """버전 하나를 분석한다. 버튼 1번 = 이 함수 1번 (도연님 [BE] 분석 API에서 부른다).
 
@@ -127,6 +139,7 @@ def analyze_version(version) -> dict:
     )
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
+    clues = drop_tag_clues(clues, [t.name for t in version.symptoms.all()])
     return {
         **result, "clues": clues, "sources": knowledge, "photo_count": len(images),
         "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,

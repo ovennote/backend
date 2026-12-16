@@ -372,13 +372,20 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v6')
+        self.assertEqual(result['prompt_version'], 'analysis-v7')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
         answer = {'clues': ['겉이 손에 묻음', 3], 'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
         result, _, _ = self.run_analysis(answer)
         self.assertEqual(result['clues'], ['겉이 손에 묻음'])  # 글자가 아닌 것은 버린다
+
+    def test_tag_name_clues_are_dropped(self):
+        """v7: 증상 태그 이름만 옮긴 단서는 뺀다. 태그 이름이 들어 있어도 다른 말이 있으면 남긴다."""
+        answer = {'clues': ['피에 없음', '"피에없음".', '겉이 손에 묻음', '피에 없음, 건조 10분'],
+                  'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
+        result, _, _ = self.run_analysis(answer)
+        self.assertEqual(result['clues'], ['겉이 손에 묻음', '피에 없음, 건조 10분'])
 
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
