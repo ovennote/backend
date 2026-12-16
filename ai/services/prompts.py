@@ -5,7 +5,7 @@
 만들어졌는지 AIAnalysis.prompt_version에 남겨서 나중에 비교할 수 있게 한다.
 """
 
-PROMPT_VERSION = "analysis-v6"
+PROMPT_VERSION = "analysis-v6.1"  # v6 지시서 + 코드 거름망 2개(단서 태그 빼기, 근거 없는 숫자 줄 빼기)
 
 # 버전 분석 지시서 (OVENOTE-89 실패 분석 프롬프트, OVENOTE-66 오븐 보정값 반영)
 ANALYSIS_SYSTEM = """

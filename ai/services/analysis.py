@@ -4,6 +4,7 @@
 이 파일은 "AI에게 무엇을 보낼지, 받은 답이 맞는 모양인지"까지만 맡는다.
 DB 저장(AIAnalysis)과 API는 [BE] 이슈(OVENOTE-86, 90)에서 한다.
 """
+import re
 
 
 def _ingredient_line(item) -> str:
@@ -97,6 +98,73 @@ def parse_analysis_result(data: dict) -> dict:
     raise AnalysisFormatError(f"알 수 없는 type: {kind!r}")
 
 
+def _plain(text: str) -> str:
+    """띄어쓰기·문장부호를 뺀 글자만. '"부피 작음".'과 '부피 작음'을 같게 본다."""
+    return re.sub(r"[\W_]+", "", text)
+
+
+def drop_tag_clues(clues: list, tag_names: list) -> list:
+    """단서 중 증상 태그 이름을 그대로 옮긴 것은 뺀다 (v7 안전망). 태그는 결과 모양이지 만든 과정 단서가 아니다."""
+    tags = {_plain(name) for name in tag_names}
+    return [c for c in clues if _plain(c) not in tags]
+
+
+# 숫자 하나 또는 범위(26~28) + 단위. 단위까지 맞아야 근거로 본다("50%"는 "50분"의 근거가 아니다)
+_QUANTITY = re.compile(r"(\d+(?:\.\d+)?)(?:\s*[~∼\-]\s*(\d+(?:\.\d+)?))?\s*(℃|°C|시간|분|초|kg|g|ml|%|cm|mm|개)?")
+
+
+def _quantities(text: str) -> list[tuple[float, float, str]]:
+    """글 속의 숫자를 (작은 값, 큰 값, 단위) 목록으로. 범위가 아니면 두 값이 같다. 단위가 없으면 ''."""
+    found = []
+    for low, high, unit in _QUANTITY.findall(text):
+        found.append((float(low), float(high or low), "℃" if unit == "°C" else unit))
+    return found
+
+
+def _supported(y: float, unit: str, x: float | None, evidence: list) -> bool:
+    """숫자 y(단위 unit)가 참고자료에 있는가. 같은 단위로 그대로 있거나, 같은 단위 범위(26~28℃) 안이면 근거가 있다고 본다.
+    온도(℃) 줄은 "5~10℃ 낮추기"처럼 바꾸는 폭만 적힌 자료가 많아서, 바꾼 폭(x와 y의 차이)이 있어도 인정한다."""
+    def found(value):
+        return any((not unit or u == unit) and low <= value <= high for low, high, u in evidence)
+    if found(y):
+        return True
+    return unit == "℃" and x is not None and found(abs(y - x))
+
+
+def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> tuple[list[str], list[str]]:
+    """개선 줄 중 근거 없는 숫자가 있는 줄을 뺀다 (v7 코드 검문소).
+
+    왜: 지시서에 "참고자료에 없는 숫자는 쓰지 마"라고 적어도 AI가 숫자를 지어낼 때가 있다
+    (시험에서 참고자료에 없는 "2차 발효 40분 → 50분"). 그래서 코드가 한 번 더 확인한다.
+    - "X → Y" 모양 줄만 본다. Y(화살표 오른쪽) 숫자가 같은 단위로 [참고자료]에 없으면 그 줄을 뺀다.
+      (시험에서 "굽는 시간의 50%"가 "50분"의 근거로 잘못 통과한 적이 있어서 단위까지 맞춘다)
+      Y는 참고자료에서 가져오라고 지시서 3번에 적었으므로, 사용자 기록 숫자는 근거로 치지 않는다.
+    - 화살표 없는 줄(예: "막이 생길 때까지 치대세요")은 그대로 둔다.
+    - 다 빠져도 되살리지 않는다. 개선 0개로 원인만 보여 주는 게 지어낸 숫자를 보여 주는 것보다 안전하다
+      (시험에서 "5분 → 10분", "50분 → 60분" 두 줄이 다 빠질 때 원래 답으로 되돌려 숫자가 그대로 나간 적이 있다).
+      개선 0개는 지시서 규칙 8번과 parse_analysis_result(개선 0~2개)가 원래 허용하는 모양이다.
+    돌려주는 것: (남길 줄, 뺀 줄)
+    """
+    evidence = _quantities("\n".join(knowledge))
+
+    kept, dropped = [], []
+    for line in improvements:
+        arrow = "→" if "→" in line else ("->" if "->" in line else None)
+        if arrow is None:
+            kept.append(line)
+            continue
+        left, right = line.rsplit(arrow, 1)
+        left_values = _quantities(left)
+        x = left_values[-1][0] if left_values else None
+        ok = all(
+            _supported(y, unit, x, evidence)
+            for low, high, unit in _quantities(right) for y in (low, high)
+        )
+        (kept if ok else dropped).append(line)
+
+    return kept, dropped
+
+
 def analyze_version(version) -> dict:
     """버전 하나를 분석한다. 버튼 1번 = 이 함수 1번 (도연님 [BE] 분석 API에서 부른다).
 
@@ -127,7 +195,11 @@ def analyze_version(version) -> dict:
     )
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
+    clues = drop_tag_clues(clues, [t.name for t in version.symptoms.all()])
+    dropped = []
+    if result["type"] == "result":
+        result["improvements"], dropped = check_improvement_numbers(result["improvements"], knowledge)
     return {
-        **result, "clues": clues, "sources": knowledge, "photo_count": len(images),
+        **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,
     }

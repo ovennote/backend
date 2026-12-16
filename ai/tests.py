@@ -372,13 +372,63 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v6')
+        self.assertEqual(result['prompt_version'], 'analysis-v6.1')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
         answer = {'clues': ['겉이 손에 묻음', 3], 'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
         result, _, _ = self.run_analysis(answer)
         self.assertEqual(result['clues'], ['겉이 손에 묻음'])  # 글자가 아닌 것은 버린다
+
+    def test_tag_name_clues_are_dropped(self):
+        """v7: 증상 태그 이름만 옮긴 단서는 뺀다. 태그 이름이 들어 있어도 다른 말이 있으면 남긴다."""
+        answer = {'clues': ['피에 없음', '"피에없음".', '겉이 손에 묻음', '피에 없음, 건조 10분'],
+                  'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
+        result, _, _ = self.run_analysis(answer)
+        self.assertEqual(result['clues'], ['겉이 손에 묻음', '피에 없음, 건조 10분'])
+
+    def test_unsupported_number_line_is_dropped(self):
+        """참고자료에 없는 숫자(50)를 쓴 줄은 빠지고, 화살표 없는 상태 줄은 남는다."""
+        answer = {'type': 'result', 'cause': '발효가 부족했어요',
+                  'improvements': ['2차 발효 40분 → 50분', '막이 생길 때까지 치대세요']}
+        result, _, _ = self.run_analysis(answer, knowledge=('반죽 온도 27℃ 맞추기; 얇은 막까지 반죽',))
+        self.assertEqual(result['improvements'], ['막이 생길 때까지 치대세요'])
+        self.assertEqual(result['dropped_improvements'], ['2차 발효 40분 → 50분'])
+
+    def test_supported_number_line_is_kept(self):
+        answer = {'type': 'result', 'cause': '오븐이 뜨거웠어요', 'improvements': ['굽기 온도 170℃ → 160℃']}
+        result, _, _ = self.run_analysis(answer, knowledge=('마카롱은 160℃에서 굽는다',))
+        self.assertEqual(result['improvements'], ['굽기 온도 170℃ → 160℃'])
+        self.assertEqual(result['dropped_improvements'], [])
+
+    def test_all_dropped_leaves_no_improvements(self):
+        """다 빠지면 되살리지 않고 개선 0개로 원인만 남긴다 (지어낸 숫자보다 없는 게 안전)."""
+        answer = {'type': 'result', 'cause': '반죽이 부족했어요',
+                  'improvements': ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분']}
+        result, _, _ = self.run_analysis(answer, knowledge=('얇은 막까지 반죽',))
+        self.assertEqual(result['cause'], '반죽이 부족했어요')
+        self.assertEqual(result['improvements'], [])
+        self.assertEqual(result['dropped_improvements'], ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분'])
+
+    def test_number_ranges(self):
+        from ai.services.analysis import check_improvement_numbers
+        refs = ['반죽 온도 26~28℃', '굽는 온도 5~10℃ 낮추기', '건조 20~30분']
+        kept, dropped = check_improvement_numbers([
+            '반죽 온도 25℃ → 27℃',       # 자료 범위 26~28 안
+            '굽기 온도 170℃ → 162℃',     # 바꾼 폭 8℃가 5~10 안
+            '건조 10분 → 20~30분',        # 오른쪽 범위의 두 숫자 모두 자료에 있음
+            '건조 10분 → 20~40분',        # 40은 자료에 없음
+        ], refs)
+        self.assertEqual(kept, ['반죽 온도 25℃ → 27℃', '굽기 온도 170℃ → 162℃', '건조 10분 → 20~30분'])
+        self.assertEqual(dropped, ['건조 10분 → 20~40분'])
+
+    def test_number_must_match_unit(self):
+        """단위까지 맞아야 한다. "굽는 시간의 50%"는 "50분"의 근거가 아니다(실제 시험에서 통과했던 경우)."""
+        from ai.services.analysis import check_improvement_numbers
+        refs = ['총 굽는 시간의 50% 정도 경과 후 뚜껑을 연다', '35~40분 정도 굽는다']
+        kept, dropped = check_improvement_numbers(['2차 발효 40분 → 50분', '굽기 30분 → 38분', '막이 생길 때까지 치대세요'], refs)
+        self.assertEqual(kept, ['굽기 30분 → 38분', '막이 생길 때까지 치대세요'])
+        self.assertEqual(dropped, ['2차 발효 40분 → 50분'])
 
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
