@@ -109,6 +109,61 @@ def drop_tag_clues(clues: list, tag_names: list) -> list:
     return [c for c in clues if _plain(c) not in tags]
 
 
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*[~∼\-]\s*(\d+(?:\.\d+)?)")
+
+
+def _numbers(text: str) -> list[float]:
+    return [float(n) for n in _NUMBER.findall(text)]
+
+
+def _supported(y: float, x: float | None, is_temp: bool, numbers: set, ranges: list) -> bool:
+    """숫자 y가 참고자료에 있는가. 그대로 있거나, 참고자료의 범위(26~28) 안이면 근거가 있다고 본다.
+    온도(℃) 줄은 "5~10℃ 낮추기"처럼 바꾸는 폭만 적힌 자료가 많아서, 바꾼 폭(x와 y의 차이)이 있어도 인정한다."""
+    if y in numbers or any(a <= y <= b for a, b in ranges):
+        return True
+    if is_temp and x is not None:
+        gap = abs(y - x)
+        return gap in numbers or any(a <= gap <= b for a, b in ranges)
+    return False
+
+
+def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> tuple[list[str], list[str]]:
+    """개선 줄 중 근거 없는 숫자가 있는 줄을 뺀다 (v7 코드 검문소).
+
+    왜: 지시서에 "참고자료에 없는 숫자는 쓰지 마"라고 적어도 AI가 숫자를 지어낼 때가 있다
+    (시험에서 참고자료에 없는 "2차 발효 40분 → 50분"). 그래서 코드가 한 번 더 확인한다.
+    - "X → Y" 모양 줄만 본다. Y(화살표 오른쪽) 숫자가 [참고자료]에 하나라도 없으면 그 줄을 뺀다.
+      Y는 참고자료에서 가져오라고 지시서 3번에 적었으므로, 사용자 기록 숫자는 근거로 치지 않는다.
+    - 화살표 없는 줄(예: "막이 생길 때까지 치대세요")은 그대로 둔다.
+    - 다 빠지면 화살표 없는 줄만 남기고, 그것도 없으면 원래 목록을 그대로 돌려준다(빈 답은 안 만든다).
+    돌려주는 것: (남길 줄, 뺀 줄)
+    """
+    evidence = "\n".join(knowledge)
+    numbers = set(_numbers(evidence))
+    ranges = [(float(a), float(b)) for a, b in _RANGE.findall(evidence)]
+
+    kept, dropped = [], []
+    for line in improvements:
+        arrow = "→" if "→" in line else ("->" if "->" in line else None)
+        if arrow is None:
+            kept.append(line)
+            continue
+        left, right = line.rsplit(arrow, 1)
+        left_numbers = _numbers(left)
+        x = left_numbers[-1] if left_numbers else None
+        ys = _numbers(right)
+        is_temp = "℃" in line
+        if all(_supported(y, x, is_temp, numbers, ranges) for y in ys):
+            kept.append(line)
+        else:
+            dropped.append(line)
+
+    if not kept:
+        return list(improvements), []  # 다 빠지면 빈 답이 되니 손대지 않는다
+    return kept, dropped
+
+
 def analyze_version(version) -> dict:
     """버전 하나를 분석한다. 버튼 1번 = 이 함수 1번 (도연님 [BE] 분석 API에서 부른다).
 
@@ -140,7 +195,10 @@ def analyze_version(version) -> dict:
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
     clues = drop_tag_clues(clues, [t.name for t in version.symptoms.all()])
+    dropped = []
+    if result["type"] == "result":
+        result["improvements"], dropped = check_improvement_numbers(result["improvements"], knowledge)
     return {
-        **result, "clues": clues, "sources": knowledge, "photo_count": len(images),
+        **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,
     }

@@ -387,6 +387,39 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         result, _, _ = self.run_analysis(answer)
         self.assertEqual(result['clues'], ['겉이 손에 묻음', '피에 없음, 건조 10분'])
 
+    def test_unsupported_number_line_is_dropped(self):
+        """참고자료에 없는 숫자(50)를 쓴 줄은 빠지고, 화살표 없는 상태 줄은 남는다."""
+        answer = {'type': 'result', 'cause': '발효가 부족했어요',
+                  'improvements': ['2차 발효 40분 → 50분', '막이 생길 때까지 치대세요']}
+        result, _, _ = self.run_analysis(answer, knowledge=('반죽 온도 27℃ 맞추기; 얇은 막까지 반죽',))
+        self.assertEqual(result['improvements'], ['막이 생길 때까지 치대세요'])
+        self.assertEqual(result['dropped_improvements'], ['2차 발효 40분 → 50분'])
+
+    def test_supported_number_line_is_kept(self):
+        answer = {'type': 'result', 'cause': '오븐이 뜨거웠어요', 'improvements': ['굽기 온도 170℃ → 160℃']}
+        result, _, _ = self.run_analysis(answer, knowledge=('마카롱은 160℃에서 굽는다',))
+        self.assertEqual(result['improvements'], ['굽기 온도 170℃ → 160℃'])
+        self.assertEqual(result['dropped_improvements'], [])
+
+    def test_all_dropped_keeps_original(self):
+        """다 빠지면 빈 답이 되니 원래 줄을 그대로 둔다."""
+        answer = {'type': 'result', 'cause': '발효가 부족했어요', 'improvements': ['2차 발효 40분 → 50분']}
+        result, _, _ = self.run_analysis(answer, knowledge=('얇은 막까지 반죽',))
+        self.assertEqual(result['improvements'], ['2차 발효 40분 → 50분'])
+        self.assertEqual(result['dropped_improvements'], [])
+
+    def test_number_ranges(self):
+        from ai.services.analysis import check_improvement_numbers
+        refs = ['반죽 온도 26~28℃', '굽는 온도 5~10℃ 낮추기', '건조 20~30분']
+        kept, dropped = check_improvement_numbers([
+            '반죽 온도 25℃ → 27℃',       # 자료 범위 26~28 안
+            '굽기 온도 170℃ → 162℃',     # 바꾼 폭 8℃가 5~10 안
+            '건조 10분 → 20~30분',        # 오른쪽 범위의 두 숫자 모두 자료에 있음
+            '건조 10분 → 20~40분',        # 40은 자료에 없음
+        ], refs)
+        self.assertEqual(kept, ['반죽 온도 25℃ → 27℃', '굽기 온도 170℃ → 162℃', '건조 10분 → 20~30분'])
+        self.assertEqual(dropped, ['건조 10분 → 20~40분'])
+
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
         self.assertEqual(result['type'], 'question')
