@@ -420,6 +420,14 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertEqual(kept, ['반죽 온도 25℃ → 27℃', '굽기 온도 170℃ → 162℃', '건조 10분 → 20~30분'])
         self.assertEqual(dropped, ['건조 10분 → 20~40분'])
 
+    def test_number_must_match_unit(self):
+        """단위까지 맞아야 한다. "굽는 시간의 50%"는 "50분"의 근거가 아니다(실제 시험에서 통과했던 경우)."""
+        from ai.services.analysis import check_improvement_numbers
+        refs = ['총 굽는 시간의 50% 정도 경과 후 뚜껑을 연다', '35~40분 정도 굽는다']
+        kept, dropped = check_improvement_numbers(['2차 발효 40분 → 50분', '굽기 30분 → 38분', '막이 생길 때까지 치대세요'], refs)
+        self.assertEqual(kept, ['굽기 30분 → 38분', '막이 생길 때까지 치대세요'])
+        self.assertEqual(dropped, ['2차 발효 40분 → 50분'])
+
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
         self.assertEqual(result['type'], 'question')

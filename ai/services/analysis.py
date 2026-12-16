@@ -109,23 +109,26 @@ def drop_tag_clues(clues: list, tag_names: list) -> list:
     return [c for c in clues if _plain(c) not in tags]
 
 
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*[~∼\-]\s*(\d+(?:\.\d+)?)")
+# 숫자 하나 또는 범위(26~28) + 단위. 단위까지 맞아야 근거로 본다("50%"는 "50분"의 근거가 아니다)
+_QUANTITY = re.compile(r"(\d+(?:\.\d+)?)(?:\s*[~∼\-]\s*(\d+(?:\.\d+)?))?\s*(℃|°C|시간|분|초|kg|g|ml|%|cm|mm|개)?")
 
 
-def _numbers(text: str) -> list[float]:
-    return [float(n) for n in _NUMBER.findall(text)]
+def _quantities(text: str) -> list[tuple[float, float, str]]:
+    """글 속의 숫자를 (작은 값, 큰 값, 단위) 목록으로. 범위가 아니면 두 값이 같다. 단위가 없으면 ''."""
+    found = []
+    for low, high, unit in _QUANTITY.findall(text):
+        found.append((float(low), float(high or low), "℃" if unit == "°C" else unit))
+    return found
 
 
-def _supported(y: float, x: float | None, is_temp: bool, numbers: set, ranges: list) -> bool:
-    """숫자 y가 참고자료에 있는가. 그대로 있거나, 참고자료의 범위(26~28) 안이면 근거가 있다고 본다.
+def _supported(y: float, unit: str, x: float | None, evidence: list) -> bool:
+    """숫자 y(단위 unit)가 참고자료에 있는가. 같은 단위로 그대로 있거나, 같은 단위 범위(26~28℃) 안이면 근거가 있다고 본다.
     온도(℃) 줄은 "5~10℃ 낮추기"처럼 바꾸는 폭만 적힌 자료가 많아서, 바꾼 폭(x와 y의 차이)이 있어도 인정한다."""
-    if y in numbers or any(a <= y <= b for a, b in ranges):
+    def found(value):
+        return any((not unit or u == unit) and low <= value <= high for low, high, u in evidence)
+    if found(y):
         return True
-    if is_temp and x is not None:
-        gap = abs(y - x)
-        return gap in numbers or any(a <= gap <= b for a, b in ranges)
-    return False
+    return unit == "℃" and x is not None and found(abs(y - x))
 
 
 def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> tuple[list[str], list[str]]:
@@ -133,15 +136,14 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
 
     왜: 지시서에 "참고자료에 없는 숫자는 쓰지 마"라고 적어도 AI가 숫자를 지어낼 때가 있다
     (시험에서 참고자료에 없는 "2차 발효 40분 → 50분"). 그래서 코드가 한 번 더 확인한다.
-    - "X → Y" 모양 줄만 본다. Y(화살표 오른쪽) 숫자가 [참고자료]에 하나라도 없으면 그 줄을 뺀다.
+    - "X → Y" 모양 줄만 본다. Y(화살표 오른쪽) 숫자가 같은 단위로 [참고자료]에 없으면 그 줄을 뺀다.
+      (시험에서 "굽는 시간의 50%"가 "50분"의 근거로 잘못 통과한 적이 있어서 단위까지 맞춘다)
       Y는 참고자료에서 가져오라고 지시서 3번에 적었으므로, 사용자 기록 숫자는 근거로 치지 않는다.
     - 화살표 없는 줄(예: "막이 생길 때까지 치대세요")은 그대로 둔다.
     - 다 빠지면 화살표 없는 줄만 남기고, 그것도 없으면 원래 목록을 그대로 돌려준다(빈 답은 안 만든다).
     돌려주는 것: (남길 줄, 뺀 줄)
     """
-    evidence = "\n".join(knowledge)
-    numbers = set(_numbers(evidence))
-    ranges = [(float(a), float(b)) for a, b in _RANGE.findall(evidence)]
+    evidence = _quantities("\n".join(knowledge))
 
     kept, dropped = [], []
     for line in improvements:
@@ -150,14 +152,13 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
             kept.append(line)
             continue
         left, right = line.rsplit(arrow, 1)
-        left_numbers = _numbers(left)
-        x = left_numbers[-1] if left_numbers else None
-        ys = _numbers(right)
-        is_temp = "℃" in line
-        if all(_supported(y, x, is_temp, numbers, ranges) for y in ys):
-            kept.append(line)
-        else:
-            dropped.append(line)
+        left_values = _quantities(left)
+        x = left_values[-1][0] if left_values else None
+        ok = all(
+            _supported(y, unit, x, evidence)
+            for low, high, unit in _quantities(right) for y in (low, high)
+        )
+        (kept if ok else dropped).append(line)
 
     if not kept:
         return list(improvements), []  # 다 빠지면 빈 답이 되니 손대지 않는다
