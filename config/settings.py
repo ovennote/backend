@@ -27,6 +27,12 @@ def env_bool(name, default):
     return value.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+def env_int(name, default):
+    """정수 환경변수. .env.example을 복사해 `KEY=`처럼 비워 두면 기본값을 쓴다."""
+    value = os.environ.get(name, '').strip()
+    return int(value) if value else default
+
+
 def env_list(name):
     """쉼표로 나눈 환경변수 → 리스트 (빈 값은 빈 리스트)"""
     return [item.strip() for item in os.environ.get(name, '').split(',') if item.strip()]
@@ -59,14 +65,14 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 #   0(기본): 프록시 없이 바로 받는 개발 서버 → 헤더를 무시하고 실제 접속 IP(REMOTE_ADDR)로 센다
 #   1: Docker의 nginx 하나 → nginx가 맨 끝에 붙인 IP만 믿는다
 # 정하지 않으면 DRF가 사용자가 보낸 X-Forwarded-For 전체를 IP로 써서, 값을 바꿔 보내면 로그인 제한을 피할 수 있었다
-NUM_PROXIES = int(os.environ.get('DJANGO_NUM_PROXIES', '0'))
+NUM_PROXIES = env_int('DJANGO_NUM_PROXIES', 0)
 
 # HTTPS로 서비스할 때만 켠다(DJANGO_HTTPS=1). 지금 Docker는 http(8080)라 켜면 관리자 로그인이 안 된다
 HTTPS = env_bool('DJANGO_HTTPS', False)
 SESSION_COOKIE_SECURE = HTTPS   # 세션·CSRF 쿠키(관리자 화면)를 https에서만 보낸다
 CSRF_COOKIE_SECURE = HTTPS
 # HSTS: 브라우저가 한동안 https로만 접속하게 한다. 한번 켜면 되돌리기 어려워 값은 직접 정한다(예: 3600부터)
-SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '0')) if HTTPS else 0
+SECURE_HSTS_SECONDS = env_int('DJANGO_HSTS_SECONDS', 0) if HTTPS else 0
 # http→https 이동은 nginx가 맡는다(앞단에서 하는 게 일반적). Django가 할 때만 켠다
 SECURE_SSL_REDIRECT = HTTPS and env_bool('DJANGO_SSL_REDIRECT', False)
 # 아래 셋은 Django 기본값과 같지만 보안 점검표에 남기려고 적어 둔다
@@ -258,7 +264,7 @@ if LLM_MOCK not in ('result', 'question'):
     LLM_MOCK = ''
 
 # 베이킹 챗봇 1일 답변 수 제한 (API 명세 14장, 제안값 30 · 확정 전). KST 0시에 다시 센다
-CHAT_DAILY_LIMIT = int(os.environ.get('CHAT_DAILY_LIMIT', '30'))
+CHAT_DAILY_LIMIT = env_int('CHAT_DAILY_LIMIT', 30)
 
 # '나도 같은 실패' 자동 색인 (ai/signals.py). 켜면 공개 버전을 저장할 때마다 GMS 임베딩 1번(아주 적은 크레딧)을 쓴다.
 # 기본 꺼짐 → 테스트·로컬 개발에서 몰래 크레딧이 나가지 않는다. 꺼져 있던 동안의 글은 index_versions 명령으로 맞춘다

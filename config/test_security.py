@@ -4,13 +4,14 @@
 새 API를 만들면 아래 표(MATRIX)에 한 줄을 더하면 된다.
 """
 import io
+import os
 import shutil
 import tempfile
 from unittest import mock
 
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 from rest_framework.test import APIClient
@@ -376,3 +377,18 @@ class CleanImageTests(TestCase):
         out = clean_image(io.BytesIO(buf.getvalue()), 'JPEG', 'jpg')
         with Image.open(out) as saved:
             self.assertEqual(saved.mode, 'RGB')
+
+
+class EnvIntTests(SimpleTestCase):
+    """.env.example을 복사해 값을 비워 둔 줄(KEY=)이 있어도 서버가 뜬다"""
+
+    def test_empty_or_missing_uses_default(self):
+        from config.settings import env_int
+
+        with mock.patch.dict('os.environ', {'OVENOTE_TEST_INT': '  '}):
+            self.assertEqual(env_int('OVENOTE_TEST_INT', 3), 3)
+        with mock.patch.dict('os.environ', {}, clear=False):
+            os.environ.pop('OVENOTE_TEST_INT', None)
+            self.assertEqual(env_int('OVENOTE_TEST_INT', 3), 3)
+        with mock.patch.dict('os.environ', {'OVENOTE_TEST_INT': ' 2 '}):
+            self.assertEqual(env_int('OVENOTE_TEST_INT', 3), 2)
