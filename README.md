@@ -60,6 +60,82 @@ docker compose exec backend python manage.py shell -c "from ai.services import r
 docker compose up -d --build                        # 코드 받은 뒤 다시 배포
 ```
 
+## CI/CD (GitHub Actions → Lightsail)
+
+`.github/workflows/ci-cd.yml` (frontend 저장소에도 같은 이름으로 있음)
+
+| 언제 | 하는 일 |
+|---|---|
+| PR, develop push | 테스트. backend: `makemigrations --check` + `manage.py test`(AI 키 없이) / frontend: vitest + 빌드 |
+| develop push + 테스트 통과 | 서버에 배포 전용 키로 SSH → [`deploy/deploy.sh`](deploy/deploy.sh) |
+| Actions 탭 → CI/CD → Run workflow | 손으로 다시 배포 (테스트부터) |
+
+`deploy.sh`가 하는 일: backend·frontend `develop` 받기(fast-forward만, 서버에서 고친 게 있으면 멈춤) → `docker compose up -d --build` → `/api/v1/`이 응답할 때까지 최대 3분 기다림 → 이전 이미지 정리.
+두 저장소가 동시에 머지돼도 서버에서 하나씩 돌아요(`flock`).
+
+### 처음 한 번: 서버 준비
+
+서버 폴더는 `~/ovenote/backend`, `~/ovenote/frontend` (위 'Docker로 실행'과 같음). `.env`, `data/processed/chroma`는 git 밖이라 배포해도 그대로예요.
+
+1. **배포 전용 키 만들기 (내 컴퓨터)** — Lightsail 기본 키는 GitHub에 올리지 않아요
+
+   ```sh
+   ssh-keygen -t ed25519 -N '' -C ovenote-github-deploy -f ~/ovenote-deploy-key
+   ```
+
+2. **서버에 등록하면서 "deploy.sh만 실행"으로 묶기** — 키가 새어도 셸은 못 열어요
+
+   ```sh
+   KEY=~/.ssh/LightsailDefaultKey-ap-northeast-2.pem   # 지금 쓰는 접속 키
+   HOST=54.180.180.41
+   ( printf 'command="bash /home/ubuntu/ovenote/backend/deploy/deploy.sh",restrict '; cat ~/ovenote-deploy-key.pub ) \
+     | ssh -i $KEY ubuntu@$HOST 'cat >> ~/.ssh/authorized_keys'
+   ssh -i ~/ovenote-deploy-key ubuntu@$HOST   # 배포가 한 번 돌고 끝나면 성공
+   ```
+
+3. **GitHub Secrets 등록** — backend·frontend **두 저장소 모두**: Settings → Secrets and variables → Actions → New repository secret
+
+   | 이름 | 값 |
+   |---|---|
+   | `DEPLOY_HOST` | `54.180.180.41` |
+   | `DEPLOY_SSH_KEY` | `cat ~/ovenote-deploy-key` 출력 전체 (`-----BEGIN`부터 `END-----`까지) |
+   | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 54.180.180.41 2>/dev/null` 출력 한 줄 |
+
+   `DEPLOY_KNOWN_HOSTS`는 처음 서버에 접속할 때 본 지문과 같은지 `ssh-keygen -lf <(ssh-keyscan -t ed25519 54.180.180.41 2>/dev/null)`로 확인해요.
+   등록이 끝나면 내 컴퓨터의 `~/ovenote-deploy-key`는 지워도 돼요(다시 필요하면 1번부터).
+   Secrets가 없으면 배포 단계는 경고만 남기고 건너뛰어요.
+
+### HTTPS (서버 앞단 Caddy)
+
+서버에는 Caddy가 443을 받아 `127.0.0.1:8080`(web)으로 넘겨요. 도메인 없이 IP 인증서(Let's Encrypt, 약 6일짜리를 Caddy가 자동 갱신)를 써요.
+
+```
+# /etc/caddy/Caddyfile
+{
+	default_sni 54.180.180.41   # 브라우저는 IP로 접속할 때 SNI를 안 보냄 → 없으면 ERR_SSL_PROTOCOL_ERROR
+}
+54.180.180.41 {
+	tls {
+		issuer acme {
+			profile shortlived   # IP 인증서는 shortlived만 발급됨
+		}
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+이때 서버 `.env`:
+
+```
+WEB_PORT=8080
+DJANGO_ALLOWED_HOSTS=54.180.180.41
+DJANGO_CSRF_TRUSTED_ORIGINS=https://54.180.180.41
+DJANGO_HTTPS=1
+DJANGO_NUM_PROXIES=2      # Caddy + nginx
+```
+
+Lightsail 방화벽은 22·80·443만 열어요(8080은 닫힌 채로).
+
 ## 로컬 개발
 
 Docker 없이 `python manage.py runserver`로 실행하면 지금처럼 `DEBUG=True`, `db.sqlite3`, `media/`를 그대로 써요. 위 환경변수는 Docker에서만 바뀌어요.
