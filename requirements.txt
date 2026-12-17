@@ -20,7 +20,7 @@ openai>=1.40                          # data/ 파이프라인 (scripts/common/gm
 
 # --- 데이터 파이프라인 (data/) ---
 pypdf>=4.2                            # NCS·교재 PDF 텍스트 추출
-chromadb>=0.5                         # RAG 벡터 DB
+chromadb>=1.5.9,<1.6                  # RAG 벡터 DB. 받은 DB(data/processed/chroma)가 열리는 것을 확인한 버전대로 고정
 
 # --- API 문서 ---
 drf-spectacular>=0.28                 # /api/docs Swagger로 API 명세를 자동 생성
