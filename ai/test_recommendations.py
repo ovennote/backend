@@ -82,6 +82,45 @@ class FindRecommendationsTests(RecommendationTestBase):
         self.assertEqual(find_recommendations(plain), [])
 
 
+SIMILAR = 'ai.services.similar.similar_to_version'
+
+
+class MeaningSimilarityTests(RecommendationTestBase):
+    """OVENOTE-118: 글 비교를 임베딩(뜻) 검색으로. 진짜 임베딩·벡터DB 대신 similar_to_version을 가짜로 바꾼다."""
+
+    def setUp(self):
+        super().setUp()
+        # 내 글과 태그는 똑같이 1개 겹치고, 글만 다른 두 극복 글
+        self.mine.symptom_text = '꼬끄가 안 부풀었어요'
+        self.mine.save()
+        _, self.same_words, _ = self.overcome_page('words', [self.no_feet], '꼬끄가 안 구워졌어요')   # 글자는 많이 겹침
+        _, self.same_meaning, _ = self.overcome_page('meaning', [self.no_feet], '마카롱이 납작해요')  # 글자는 안 겹침
+
+    @override_settings(SIMILAR_INDEX_ENABLED=True, LLM_MOCK='')
+    def test_meaning_close_post_ranks_first(self):
+        sims = [(self.same_meaning.id, 0.91), (self.same_words.id, 0.40)]
+        with mock.patch(SIMILAR, return_value=sims) as fake:
+            recs = find_recommendations(self.mine)
+        self.assertEqual([r['versionId'] for r in recs], [self.same_meaning.id, self.same_words.id])
+        kwargs = fake.call_args.kwargs
+        self.assertEqual((kwargs['menu_id'], kwargs['overcome_only']), (self.menu.id, True))
+        self.assertEqual(set(kwargs['symptom_ids']), {self.no_feet.id, self.cracked.id})
+
+    @override_settings(SIMILAR_INDEX_ENABLED=True, LLM_MOCK='')
+    def test_search_error_falls_back_to_letters(self):
+        with mock.patch(SIMILAR, side_effect=RuntimeError('벡터DB 없음')):
+            recs = find_recommendations(self.mine)
+        # 글자 비교로 돌아가서, 글자가 겹치는 글이 먼저 나온다
+        self.assertEqual([r['versionId'] for r in recs], [self.same_words.id, self.same_meaning.id])
+
+    @override_settings(SIMILAR_INDEX_ENABLED=False)
+    def test_index_off_does_not_search(self):
+        with mock.patch(SIMILAR) as fake:
+            recs = find_recommendations(self.mine)
+        fake.assert_not_called()
+        self.assertEqual([r['versionId'] for r in recs], [self.same_words.id, self.same_meaning.id])
+
+
 class HydrateRecommendationsTests(RecommendationTestBase):
     def test_card_fields_and_solved_version(self):
         page, failed, win = self.overcome_page('유정', [self.no_feet, self.cracked])
