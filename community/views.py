@@ -2,6 +2,7 @@
 
 - 완성 레시피: 내 페이지 중 별 5개 버전이 있거나(극복 배지) 상태를 '완료'로 바꾼 것
 - 북마크: 내가 저장한 남의 페이지. 남에게 안 보이게 된 페이지(공개 버전 0개)는 목록·개수에서 빠진다
+- AI 분석 이력: 내 버전에 저장된 AI 분석 결과. 최근에 분석한 순
 - 피드: 남의 공개 버전을 한 장씩 (Figma v2 · explore "다른 오븐의 작은 시도들")
 - 하트·댓글: 버전 대상. 볼 수 없는 버전(남의 비공개)은 404로 존재를 숨긴다
 """
@@ -18,6 +19,8 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.models import Follow
+from ai.models import AIAnalysis
+from ai.runner import content_hash
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from bakings.models import BakingPage, Version, VersionPhoto, VersionSymptom
 from bakings.serializers import _photo_url
@@ -27,6 +30,7 @@ from config.pagination import ListPagination
 from .models import Bookmark, Comment, Like
 from .recipe_book import OVERCOME_RATING, pick_highlight, version_changes
 from .serializers import (
+    AnalysisNoteSerializer,
     BookmarkStateSerializer,
     CommentListSerializer,
     CommentSerializer,
@@ -146,6 +150,51 @@ class RecipeBookView(APIView):
             **response.data,
         }
         return response
+
+
+def _analysis_note(analysis, request):
+    version = analysis.version
+    photos = list(version.photos.all())
+    return {
+        'analysisId': analysis.id,
+        'versionId': version.id,
+        'versionNo': version.version_no,
+        'pageId': version.page_id,
+        'pageTitle': version.page.title,
+        'menu': {'menuId': version.page.menu_id, 'name': version.page.menu.name},
+        'thumbnailUrl': _photo_url(photos[0], request) if photos else None,
+        'cause': analysis.cause,
+        'improvements': analysis.improvements,
+        'isGuess': analysis.is_guess,
+        'analysisStale': analysis.content_hash != content_hash(version),
+        'createdAt': analysis.created_at,
+    }
+
+
+class RecipeBookAnalysesView(APIView):
+    """GET /api/v1/recipe-book/analyses/?page&size — 레시피북 'AI 분석 이력' 탭 (OVENOTE-36)
+
+    분석은 본인만 요청할 수 있어서 내 버전의 분석만 나온다. 비공개 버전도 포함.
+    """
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('page', int, required=False),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50. 최근 AI 분석 노트는 size=2'),
+        ],
+        responses={200: AnalysisNoteSerializer(many=True)},
+        tags=['recipe-book'],
+    )
+    def get(self, request):
+        analyses = (
+            AIAnalysis.objects.filter(version__page__user=request.user)
+            .select_related('version__page__menu')
+            .prefetch_related('version__photos', 'version__symptoms')
+            .order_by('-created_at', '-id')
+        )
+        paginator = ListPagination()
+        page = paginator.paginate_queryset(analyses, request, view=self)
+        return paginator.get_paginated_response([_analysis_note(a, request) for a in page])
 
 
 class PageBookmarkView(APIView):

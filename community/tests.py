@@ -269,3 +269,80 @@ class PageBookmarkViewTests(RecipeBookFixtureMixin, TestCase):
         self.client.post(self.url)
         self.theirs.delete()
         self.assertFalse(Bookmark.objects.exists())
+
+
+ANALYSES_URL = reverse('community:recipe-book-analyses')
+
+
+class RecipeBookAnalysesViewTests(RecipeBookFixtureMixin, TestCase):
+    """레시피북 'AI 분석 이력' 탭 (OVENOTE-36)"""
+
+    def analyze(self, version, at=None, **fields):
+        from ai.models import AIAnalysis
+        from ai.runner import content_hash
+
+        data = {'cause': '건조 부족', 'improvements': ['건조 30분 → 45분'], 'content_hash': content_hash(version), **fields}
+        analysis = AIAnalysis.objects.create(version=version, **data)
+        if at:
+            AIAnalysis.objects.filter(pk=analysis.pk).update(created_at=at)
+        return analysis
+
+    def test_requires_login(self):
+        self.assertEqual(APIClient().get(ANALYSES_URL).status_code, 401)
+
+    def test_empty(self):
+        res = self.client.get(ANALYSES_URL)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {'items': [], 'page': 1, 'size': 20, 'total': 0})
+
+    def test_lists_only_my_analyses_in_recent_order(self):
+        now = timezone.now()
+        cookie = self.page(title='초코칩 쿠키 연구')
+        v1 = self.version(cookie, 1)
+        v2 = self.version(cookie, 2, is_public=False)
+        macaron = self.page(menu=self.macaron, title='마카롱 연구')
+        m1 = self.version(macaron, 1)
+        old = self.analyze(v1, at=now - timedelta(days=3))
+        private = self.analyze(v2, at=now - timedelta(days=1), is_guess=True)
+        latest = self.analyze(m1, at=now)
+        self.analyze(self.version(self.page(user=self.other), 1))
+
+        res = self.client.get(ANALYSES_URL)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['total'], 3)
+        self.assertEqual([i['analysisId'] for i in res.data['items']], [latest.id, private.id, old.id])
+        item = res.data['items'][1]
+        self.assertEqual(item['versionId'], v2.id)
+        self.assertEqual(item['versionNo'], 2)
+        self.assertEqual(item['pageId'], cookie.id)
+        self.assertEqual(item['pageTitle'], '초코칩 쿠키 연구')
+        self.assertEqual(item['menu'], {'menuId': self.cookie.id, 'name': '초코칩 쿠키'})
+        self.assertIsNone(item['thumbnailUrl'])
+        self.assertEqual(item['cause'], '건조 부족')
+        self.assertEqual(item['improvements'], ['건조 30분 → 45분'])
+        self.assertTrue(item['isGuess'])
+        self.assertFalse(item['analysisStale'])
+
+    def test_stale_when_version_changed_after_analysis(self):
+        version = self.version(self.page(), 1)
+        self.analyze(version)
+        Version.objects.filter(pk=version.pk).update(symptom_text='바닥이 탐')
+        self.assertTrue(self.client.get(ANALYSES_URL).data['items'][0]['analysisStale'])
+
+    def test_size_for_recent_notes(self):
+        page = self.page()
+        for no in range(1, 4):
+            self.analyze(self.version(page, no))
+        res = self.client.get(ANALYSES_URL, {'size': 2})
+        self.assertEqual((len(res.data['items']), res.data['size'], res.data['total']), (2, 2, 3))
+
+    def test_query_count_does_not_grow_with_items(self):
+        page = self.page()
+        self.analyze(self.version(page, 1))
+        with CaptureQueriesContext(connection) as one:
+            self.client.get(ANALYSES_URL)
+        for no in range(2, 6):
+            self.analyze(self.version(page, no))
+        with CaptureQueriesContext(connection) as many:
+            self.client.get(ANALYSES_URL)
+        self.assertEqual(len(one), len(many))
