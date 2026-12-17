@@ -54,6 +54,21 @@ class RecipeBookSerializer(serializers.Serializer):
     total = serializers.IntegerField()
 
 
+class AnalysisNoteSerializer(serializers.Serializer):
+    analysisId = serializers.IntegerField()
+    versionId = serializers.IntegerField()
+    versionNo = serializers.IntegerField()
+    pageId = serializers.IntegerField()
+    pageTitle = serializers.CharField()
+    menu = MenuBriefSerializer()
+    thumbnailUrl = serializers.CharField(allow_null=True, help_text='버전 첫 사진, 없으면 null')
+    cause = serializers.CharField()
+    improvements = serializers.ListField(child=serializers.CharField())
+    isGuess = serializers.BooleanField()
+    analysisStale = serializers.BooleanField(help_text='분석 뒤 글이 바뀌어 다시 분석할 수 있으면 true')
+    createdAt = serializers.DateTimeField(help_text='분석일 (다시 분석하면 새 시각)')
+
+
 class BookmarkStateSerializer(serializers.Serializer):
     isBookmarked = serializers.BooleanField()
     bookmarkCount = serializers.IntegerField()
