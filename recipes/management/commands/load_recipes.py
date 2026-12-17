@@ -7,6 +7,7 @@ from django.db import transaction
 
 from bakings.models import Menu, Version
 from recipes.models import Recipe
+from recipes.tagging import tag_recipes
 
 DATA_DIR = Path(settings.BASE_DIR) / 'data'
 DEFAULT_SEED = DATA_DIR / 'seed' / 'recipes_ko.json'
@@ -121,6 +122,8 @@ class Command(BaseCommand):
                 {**common(r), 'menu': menu_by_name.get(r.get('menu')), 'title': r['title'][:100],
                  'source_name': 'TheMealDB'},
             )
+
+        tag_recipes(Recipe.objects.select_related('menu'))  # 난이도·핵심 기술도 같이 채운다 (OVENOTE-113)
 
         summary = ', '.join(f'{Recipe.SourceType(k).label} {v}개' for k, v in counts.items())
         self.stdout.write(self.style.SUCCESS(f'기본 레시피 {sum(counts.values())}개 적재 완료 ({summary})'))

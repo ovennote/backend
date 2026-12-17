@@ -10,6 +10,11 @@ class Recipe(models.Model):
     베이킹 페이지를 시작할 때 고르는 '시작할 레시피'로 쓴다. 적재는 `manage.py load_recipes`.
     """
 
+    class Difficulty(models.TextChoices):
+        EASY = 'easy', '쉬움'
+        NORMAL = 'normal', '보통'
+        HARD = 'hard', '어려움'
+
     class SourceType(models.TextChoices):
         SEED = 'seed', '팀 직접 입력'
         YOUTUBE = 'youtube', 'YouTube'
@@ -34,6 +39,10 @@ class Recipe(models.Model):
     # 영상·원문 링크 (출처 표시, NF07)
     source_url = models.URLField('출처 링크', blank=True)
     image_url = models.URLField('이미지 URL', blank=True)
+    # 맞춤 추천용 속성 (OVENOTE-113). recipes/tagging.py 규칙으로 채운다 — load_recipes·tag_recipes
+    difficulty = models.CharField('난이도', max_length=6, choices=Difficulty.choices, blank=True)
+    # 핵심 기술 키 목록 (예: ["meringue", "macaronage"]). 키 이름표는 recipes/tagging.py TECHNIQUES
+    techniques = models.JSONField('핵심 기술', default=list, blank=True)
     # 팀이 검수했는지. 시드 초안은 false
     verified = models.BooleanField('검수 완료', default=False)
     created_at = models.DateTimeField('등록일', auto_now_add=True)
