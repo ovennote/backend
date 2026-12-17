@@ -1,11 +1,13 @@
-"""같은 실패를 극복한 글 추천 (OVENOTE-119, API 명세 8-1 recommendations · AI 설계안 ⑦)
+"""같은 실패를 극복한 글 추천 (OVENOTE-119, OVENOTE-118, API 명세 8-1 recommendations · AI 설계안 ⑦)
 
-분석 결과(result)를 저장할 때 같이 계산해 AIAnalysis.recommendations에 스냅샷으로 남긴다. LLM·임베딩은 쓰지 않는다.
+분석 결과(result)를 저장할 때 같이 계산해 AIAnalysis.recommendations에 스냅샷으로 남긴다. LLM은 쓰지 않는다.
 
 후보: 같은 메뉴 · 증상 태그가 하나 이상 겹침 · 공개 버전 · 남의 페이지 · 극복 완료 페이지(공개 버전 중 별 5개가 있음)
-점수: 증상 태그 겹침(자카드) 70% + 증상 설명 글자 2-gram 유사도 30% → 0~1
-      설계안은 '증상 서술 임베딩 유사도'인데, 버전 글 임베딩 저장소("나도 같은 실패" 검색, API 명세 11장)가
-      아직 없어서 글자 유사도로 대신한다. 11장이 생기면 _text_similarity만 바꾸면 된다.
+점수: 증상 태그 겹침(자카드) 70% + 증상 설명이 얼마나 비슷한가 30% → 0~1
+      글 비교는 설계안대로 임베딩 유사도("나도 같은 실패" 책장, ai/services/similar.py)를 쓴다(OVENOTE-118).
+      글자 대신 뜻을 비교해서 "꼬끄가 안 부풀었어요"와 "마카롱이 납작해요"도 비슷하다고 본다.
+      책장이 꺼져 있거나(SIMILAR_INDEX_ENABLED 꺼짐·LLM_MOCK) 검색이 실패하면, 예전처럼 글자 2-gram 유사도로 대신한다.
+      → 추천은 어떤 경우에도 계속 나온다.
 결과: 페이지당 가장 비슷한 버전 1개씩, 점수 높은 순 상위 3개
 
 저장은 {versionId, similarity}만 하고, 보여 줄 때(hydrate) 지금도 공개인 글만 최신 정보로 채운다.
@@ -43,6 +45,26 @@ def _text_similarity(a: str, b: str) -> float:
     return _jaccard(_bigrams(a), _bigrams(b))
 
 
+def _meaning_similarities(version, tag_ids) -> dict[int, float] | None:
+    """{버전 id: 뜻이 비슷한 정도 0~1}. 책장을 못 쓰면 None → 부른 쪽이 글자 비교로 대신한다.
+
+    이 버전이 책장에 이미 있으면 저장된 좌표를 다시 쓰고, 없으면(비공개 글 등) 임베딩 1번(약 0.004크레딧)을 쓴다.
+    """
+    from .services.similar import MAX_CANDIDATES, similar_to_version
+    from .signals import _enabled
+
+    if not _enabled():
+        return None
+    try:
+        found = similar_to_version(
+            version, menu_id=version.page.menu_id, symptom_ids=sorted(tag_ids), overcome_only=True, k=MAX_CANDIDATES,
+        )
+    except Exception:  # noqa: BLE001 — 키 없음·네트워크·벡터DB 문제면 글자 비교로 대신한다
+        logger.warning('극복 글 추천: 임베딩 검색 실패, 글자 비교로 대신함(version=%s)', version.pk, exc_info=True)
+        return None
+    return {vid: max(0.0, min(1.0, score)) for vid, score in found}
+
+
 def find_recommendations(version) -> list[dict]:
     """[{versionId, similarity}] 최대 3개. 증상 태그가 없으면 빈 목록."""
     tag_ids = {t.id for t in version.symptoms.all()}
@@ -58,12 +80,16 @@ def find_recommendations(version) -> list[dict]:
         .prefetch_related('symptoms')[:CANDIDATE_LIMIT]
     )
 
+    meaning = _meaning_similarities(version, tag_ids)  # None이면 글자 비교
+
     best_per_page = {}
     for candidate in candidates:
         tags = {t.id for t in candidate.symptoms.all()}
-        score = TAG_WEIGHT * _jaccard(tag_ids, tags) + TEXT_WEIGHT * _text_similarity(
-            version.symptom_text, candidate.symptom_text,
-        )
+        if meaning is not None:
+            text_sim = meaning.get(candidate.id, 0.0)  # 검색 결과(비슷한 상위 글)에 없으면 비슷하지 않은 글
+        else:
+            text_sim = _text_similarity(version.symptom_text, candidate.symptom_text)
+        score = TAG_WEIGHT * _jaccard(tag_ids, tags) + TEXT_WEIGHT * text_sim
         current = best_per_page.get(candidate.page_id)
         if current is None or score > current[0]:
             best_per_page[candidate.page_id] = (score, candidate.id)
