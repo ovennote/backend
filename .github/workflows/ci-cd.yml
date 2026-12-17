@@ -1,0 +1,60 @@
+# OVENOTE backend CI/CD (OVENOTE-152)
+# - PR·push: 테스트 (실제 AI·외부 API 키 없이)
+# - develop에 push되고 테스트가 통과하면: Lightsail 서버에서 deploy/deploy.sh 실행
+#   서버 준비와 GitHub Secrets 등록 방법은 README 'CI/CD' 참고
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  workflow_dispatch: # Actions 탭에서 손으로 다시 배포
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SECRET_KEY: ci-only-not-a-secret
+      # GMS_KEY 등은 일부러 넣지 않는다: 테스트가 실제 AI를 부르면 실패하도록
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 마이그레이션 파일 빠짐 확인
+        run: python manage.py makemigrations --check --dry-run
+      - name: 테스트
+        run: python manage.py test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # frontend 저장소의 배포와 같은 서버를 쓰지만, 겹침은 서버의 flock이 막는다
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: 서버에서 배포 스크립트 실행
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::warning::DEPLOY_HOST·DEPLOY_SSH_KEY·DEPLOY_KNOWN_HOSTS Secrets가 없어 배포를 건너뜀 (README 'CI/CD')"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # 서버 authorized_keys가 이 키로는 deploy.sh만 실행하게 막아 둠 → 보낼 명령 없음
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "ubuntu@$DEPLOY_HOST"

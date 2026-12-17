@@ -64,6 +64,7 @@ SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 # 앞단 프록시 수. 요청 제한(throttle)이 IP를 셀 때 X-Forwarded-For를 몇 칸까지 믿을지 정한다.
 #   0(기본): 프록시 없이 바로 받는 개발 서버 → 헤더를 무시하고 실제 접속 IP(REMOTE_ADDR)로 센다
 #   1: Docker의 nginx 하나 → nginx가 맨 끝에 붙인 IP만 믿는다
+#   2: 배포 서버(Caddy https → nginx, OVENOTE-152) → Caddy가 넣은 실제 접속 IP를 쓴다
 # 정하지 않으면 DRF가 사용자가 보낸 X-Forwarded-For 전체를 IP로 써서, 값을 바꿔 보내면 로그인 제한을 피할 수 있었다
 NUM_PROXIES = env_int('DJANGO_NUM_PROXIES', 0)
 
