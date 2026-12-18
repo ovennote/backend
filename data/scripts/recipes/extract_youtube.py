@@ -1,7 +1,8 @@
 """YouTube 설명란 → GMS 로 레시피 구조 추출 (영상 1개당 GMS 호출 1회).
 
 입력: data/raw/youtube/candidates.json  (scripts.recipes.fetch_youtube)
-실행: python -m scripts.recipes.extract_youtube --limit 3   # 품질 확인
+실행: python -m scripts.recipes.extract_youtube --estimate  # GMS 없이 남은 영상 수·예상 크레딧만 보기
+      python -m scripts.recipes.extract_youtube --limit 3   # 품질 확인 (끝에 실제 토큰·크레딧 출력)
       python -m scripts.recipes.extract_youtube             # 나머지 (이미 한 건 건너뜀)
 결과: data/processed/recipes_youtube_ko.json
 출처: 채널명·영상 링크를 함께 저장한다. 서비스에서 레시피를 보여줄 때 반드시 원본 영상 링크를 표시.
@@ -13,7 +14,7 @@ import argparse
 import json
 
 from ..common.config import PROCESSED_DIR, RAW_DIR
-from ..common.gms import chat_json
+from ..common.gms import USAGE, chat_json, credits
 
 SYSTEM = """너는 제과제빵 레시피 정리가다. 유튜브 영상 설명란에서 레시피만 뽑아 정해진 JSON 으로 옮긴다.
 규칙:
@@ -53,9 +54,28 @@ def body_count(items: list[dict]) -> int:
     return sum(1 for x in items if not x["name"].startswith("[") and x.get("amount") is not None)
 
 
+# 예상 토큰: 한국어는 글자 1개가 토큰 약 0.6~1개 (tiktoken 없이 어림). 출력은 레시피 JSON 약 400~700토큰.
+# --limit 3 시험의 실제 값으로 다시 맞추면 된다.
+TOKENS_PER_CHAR = (0.6, 1.0)
+OUTPUT_TOKENS = (400, 700)
+
+
+def prompt_for(c: dict) -> str:
+    return f"메뉴: {c['menu']}\n영상 제목: {c['title']}\n\n설명란:\n{c['description'][:5000]}"
+
+
+def estimate(todo: list[dict], model: str = "gpt-4o-mini") -> tuple[float, float]:
+    """GMS 를 부르지 않고 예상 크레딧 (적게, 많게)"""
+    chars = sum(len(SYSTEM) + len(prompt_for(c)) for c in todo)
+    low = credits(model, int(chars * TOKENS_PER_CHAR[0]), OUTPUT_TOKENS[0] * len(todo))
+    high = credits(model, int(chars * TOKENS_PER_CHAR[1]), OUTPUT_TOKENS[1] * len(todo))
+    return float(low), float(high)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="이번에 GMS 로 처리할 최대 영상 수")
+    ap.add_argument("--estimate", action="store_true", help="GMS 를 부르지 않고 남은 영상 수와 예상 크레딧만 출력")
     args = ap.parse_args()
 
     cands = json.loads((RAW_DIR / "youtube" / "candidates.json").read_text(encoding="utf-8"))
@@ -66,9 +86,22 @@ def main() -> None:
     if args.limit:
         todo = todo[: args.limit]
     print(f"후보 {len(cands)}개, 처리 완료 {len(done)}개, 이번 GMS 호출 {len(todo)}회")
+    if args.estimate:
+        per_menu: dict[str, int] = {}
+        for c in todo:
+            per_menu[c["menu"]] = per_menu.get(c["menu"], 0) + 1
+        print("메뉴별 새 영상: " + ", ".join(f"{k} {v}" for k, v in per_menu.items()))
+        low, high = estimate(todo)
+        print(f"예상 크레딧: 약 {low:.0f}~{high:.0f} (영상 1개 약 {low / max(len(todo), 1):.1f}~{high / max(len(todo), 1):.1f})")
+        return
 
     for i, c in enumerate(todo, 1):
-        res = chat_json(SYSTEM, f"메뉴: {c['menu']}\n영상 제목: {c['title']}\n\n설명란:\n{c['description'][:5000]}")
+        before = {m: dict(r) for m, r in USAGE.items()}
+        res = chat_json(SYSTEM, prompt_for(c))
+        for m, r in USAGE.items():
+            used_in = r["input"] - before.get(m, {}).get("input", 0)
+            used_out = r["output"] - before.get(m, {}).get("output", 0)
+            print(f"  [{i}/{len(todo)}] 토큰 입력 {used_in} · 출력 {used_out} → {credits(m, used_in, used_out)}크레딧")
         base = {"videoId": c["videoId"], "menuId": c["menuId"], "menu": c["menu"],
                 "source": "YouTube", "channel": c["channel"], "sourceUrl": c["url"],
                 "imageUrl": c.get("thumbnail"), "videoTitle": c["title"]}
