@@ -7,6 +7,7 @@ from django.db import transaction
 
 from bakings.models import Menu, Version
 from recipes.models import Recipe
+from recipes.checks import check_recipes, mark_verified
 from recipes.tagging import tag_recipes
 
 DATA_DIR = Path(settings.BASE_DIR) / 'data'
@@ -134,6 +135,9 @@ class Command(BaseCommand):
             )
 
         tag_recipes(Recipe.objects.select_related('menu'))  # 난이도·핵심 기술도 같이 채운다 (OVENOTE-113)
+        # 자동 검수: 통과하면 verified=True (파일에 verified=true 로 적힌 팀 확인 레시피는 그대로) (OVENOTE-142)
+        recipes = list(Recipe.objects.all())
+        mark_verified(recipes, check_recipes(recipes))
 
         summary = ', '.join(f'{Recipe.SourceType(k).label} {v}개' for k, v in counts.items())
         self.stdout.write(self.style.SUCCESS(f'기본 레시피 {sum(counts.values())}개 적재 완료 ({summary})'))
