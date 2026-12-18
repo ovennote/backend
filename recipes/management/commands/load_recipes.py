@@ -7,12 +7,14 @@ from django.db import transaction
 
 from bakings.models import Menu, Version
 from recipes.models import Recipe
+from recipes.checks import check_recipes, mark_verified
 from recipes.tagging import tag_recipes
 
 DATA_DIR = Path(settings.BASE_DIR) / 'data'
 DEFAULT_SEED = DATA_DIR / 'seed' / 'recipes_ko.json'
 DEFAULT_YOUTUBE = DATA_DIR / 'processed' / 'recipes_youtube_ko.json'
 DEFAULT_THEMEALDB = DATA_DIR / 'processed' / 'recipes_themealdb_ko.json'
+DEFAULT_NCS = DATA_DIR / 'processed' / 'recipes_ncs_ko.json'
 
 REST_TYPES = set(Version.RestType.values)
 # 수집 데이터에는 '냉장'이 섞여 있다. 버전의 휴지 종류(휴지·발효·건조) 중 반죽을 차게 쉬게 하는 '휴지'로 맞춘다
@@ -57,16 +59,17 @@ def read_json(path):
 
 
 class Command(BaseCommand):
-    help = ('기본 레시피(팀 시드 · YouTube · TheMealDB)를 DB에 적재한다. load_menus 다음에 실행. '
+    help = ('기본 레시피(팀 시드 · YouTube · TheMealDB · NCS 학습모듈)를 DB에 적재한다. load_menus 다음에 실행. '
             '여러 번 실행해도 안전(upsert).')
 
     def add_arguments(self, parser):
         parser.add_argument('--seed', type=Path, default=DEFAULT_SEED, help='팀 시드 recipes_ko.json')
         parser.add_argument('--youtube', type=Path, default=DEFAULT_YOUTUBE, help='YouTube 추출 레시피')
         parser.add_argument('--themealdb', type=Path, default=DEFAULT_THEMEALDB, help='TheMealDB 번역 레시피')
+        parser.add_argument('--ncs', type=Path, default=DEFAULT_NCS, help='NCS 학습모듈 배합표 레시피')
 
     @transaction.atomic
-    def handle(self, *args, seed, youtube, themealdb, **options):
+    def handle(self, *args, seed, youtube, themealdb, ncs, **options):
         menus = {m.id: m for m in Menu.objects.all()}
         if not menus:
             raise CommandError('메뉴가 비어 있습니다. 먼저 `python manage.py load_menus`를 실행해 주세요.')
@@ -123,7 +126,18 @@ class Command(BaseCommand):
                  'source_name': 'TheMealDB'},
             )
 
+        # NCS 학습모듈은 링크가 학습모듈 사이트 하나라 (출처, 제목)으로 같은 레시피를 찾는다
+        for r in read_json(ncs):
+            upsert(
+                {'source_type': Recipe.SourceType.NCS, 'title': r['title'][:100]},
+                {**common(r), 'menu': menu_by_name.get(r.get('menu')),
+                 'source_name': (r.get('sourceName') or 'NCS 학습모듈')[:100], 'source_url': r.get('sourceUrl') or ''},
+            )
+
         tag_recipes(Recipe.objects.select_related('menu'))  # 난이도·핵심 기술도 같이 채운다 (OVENOTE-113)
+        # 자동 검수: 통과하면 verified=True (파일에 verified=true 로 적힌 팀 확인 레시피는 그대로) (OVENOTE-142)
+        recipes = list(Recipe.objects.all())
+        mark_verified(recipes, check_recipes(recipes))
 
         summary = ', '.join(f'{Recipe.SourceType(k).label} {v}개' for k, v in counts.items())
         self.stdout.write(self.style.SUCCESS(f'기본 레시피 {sum(counts.values())}개 적재 완료 ({summary})'))
