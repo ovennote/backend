@@ -40,11 +40,17 @@ class LoadRecipesCommandTests(TestCase):
         load_menus()
         output = load_recipes()
 
-        self.assertIn('189개', output)
+        self.assertIn('202개', output)
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.SEED).count(), 22)
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).count(), 61)
         # TheMealDB는 오븐을 쓰는 레시피만
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.THEMEALDB).count(), 106)
+        # NCS 학습모듈 배합표 (OVENOTE-141). 우리 메뉴와 분명히 같은 것만 메뉴가 붙고, 학습모듈 이름이 출처로 남는다
+        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.NCS).count(), 13)
+        chiffon = Recipe.objects.get(source_type=Recipe.SourceType.NCS, title='시폰케이크')
+        self.assertEqual(chiffon.menu, Menu.objects.get(name='시폰케이크'))
+        self.assertIn('LM2102010102', chiffon.source_name)
+        self.assertIsNone(Recipe.objects.get(source_type=Recipe.SourceType.NCS, title='밤과자').menu)
 
         macaron = Recipe.objects.get(source_type=Recipe.SourceType.SEED, title='기본 마카롱')
         self.assertEqual(macaron.menu, Menu.objects.get(name='마카롱'))
@@ -62,7 +68,7 @@ class LoadRecipesCommandTests(TestCase):
         load_recipes()
         Recipe.objects.filter(title='기본 마카롱').update(oven_temp=999)
         load_recipes()
-        self.assertEqual(Recipe.objects.count(), 189)
+        self.assertEqual(Recipe.objects.count(), 202)
         self.assertEqual(Recipe.objects.get(title='기본 마카롱').oven_temp, 150)
 
     def test_loaded_recipes_fit_version_form(self):
@@ -105,7 +111,8 @@ class LoadRecipesCommandTests(TestCase):
                 {'title': '튀김', 'menu': '기타', 'is_baked': False, 'ingredients': [], 'steps': [],
                  'sourceUrl': 'https://www.themealdb.com/meal/3'},
             ])
-            load_recipes(seed=seed, youtube=youtube, themealdb=themealdb)
+            ncs = write_json(tmp, 'ncs.json', [])  # NCS 학습모듈 레시피(OVENOTE-141)는 이 테스트에서 넣지 않는다
+            load_recipes(seed=seed, youtube=youtube, themealdb=themealdb, ncs=ncs)
 
         cookie = Recipe.objects.get(title='버터 쿠키')
         self.assertEqual(cookie.ingredients, [
