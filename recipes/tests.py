@@ -40,9 +40,9 @@ class LoadRecipesCommandTests(TestCase):
         load_menus()
         output = load_recipes()
 
-        self.assertIn('202개', output)
+        self.assertIn('245개', output)
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.SEED).count(), 22)
-        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).count(), 61)
+        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).count(), 104)
         # TheMealDB는 오븐을 쓰는 레시피만
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.THEMEALDB).count(), 106)
         # NCS 학습모듈 배합표 (OVENOTE-141). 우리 메뉴와 분명히 같은 것만 메뉴가 붙고, 학습모듈 이름이 출처로 남는다
@@ -68,7 +68,7 @@ class LoadRecipesCommandTests(TestCase):
         load_recipes()
         Recipe.objects.filter(title='기본 마카롱').update(oven_temp=999)
         load_recipes()
-        self.assertEqual(Recipe.objects.count(), 202)
+        self.assertEqual(Recipe.objects.count(), 245)
         self.assertEqual(Recipe.objects.get(title='기본 마카롱').oven_temp, 150)
 
     def test_loaded_recipes_fit_version_form(self):
