@@ -4,7 +4,9 @@ GMS는 OpenAI SDK에서 주소(base_url)만 바꿔서 쓴다. 키와 모델은 .
 backend/.env에 없으면 data/.env 값을 쓴다 (DATA_GO_KR_KEY와 같은 방식, config/settings.py).
   GMS_KEY=...            (팀 키, 깃에 올리지 않는다)
   GMS_BASE_URL=...       (기본값 아래)
-  ANALYSIS_MODEL=...     (기본 gpt-4o-mini, API 명세 8장)
+  GMS_CHAT_MODEL=...     (분석·챗봇·데이터 스크립트가 함께 쓰는 기본 모델, 기본 gpt-4o-mini)
+  ANALYSIS_MODEL=...     (분석만 다른 모델로 바꿀 때. 비우면 GMS_CHAT_MODEL, API 명세 8장)
+  CHAT_MODEL=...         (챗봇만 다른 모델로 바꿀 때. 비우면 GMS_CHAT_MODEL)
   GMS_EMBED_MODEL=...    (기본 text-embedding-3-small, 벡터DB 만들 때와 같아야 한다)
 """
 import json
@@ -27,6 +29,12 @@ _client = None
 
 class LLMError(Exception):
     """GMS 호출이 실패했거나 답이 JSON이 아닐 때."""
+
+
+def chat_model(name: str) -> str:
+    """분석(ANALYSIS_MODEL)·챗봇(CHAT_MODEL) 모델. 비어 있으면 .env.example의 GMS_CHAT_MODEL → 기본값.
+    예전에는 GMS_CHAT_MODEL을 데이터 스크립트만 읽어서, .env에서 바꿔도 서버에는 안 먹었다."""
+    return env(name) or env("GMS_CHAT_MODEL", DEFAULT_MODEL)
 
 
 def env(name: str, default: str = "") -> str:
@@ -66,7 +74,7 @@ def chat_json(
       feature = 무슨 일로 불렀나, account = 누가 썼나 (user는 '주문서 글'이라 이름을 다르게 지었다)
       images = 글자로 바꾼 사진 목록(photos.py). 없으면 글만 보낸다 (OVENOTE-94)
     """
-    model = model or env("ANALYSIS_MODEL", DEFAULT_MODEL)
+    model = model or chat_model("ANALYSIS_MODEL")
     content = user
     if images:  # 사진이 있으면 [글, 사진, 사진] 순서로 묶어서 보낸다. low = 저화질이라 크레딧이 덜 든다
         content = [{"type": "text", "text": user}]
@@ -121,7 +129,7 @@ def chat_stream(messages: list[dict], *, model: str | None = None, tools: list |
       ("tool_calls", [{"id", "name", "arguments"}, ...])        AI가 도구를 골랐을 때 마지막에 1번
     다 받으면 AI 가계부(LlmUsage)에 feature=chat으로 1줄 적는다.
     """
-    model = model or env("CHAT_MODEL", DEFAULT_MODEL)
+    model = model or chat_model("CHAT_MODEL")
     options = {"tools": tools, "tool_choice": tool_choice} if tools else {}
     try:
         stream = get_client().chat.completions.create(

@@ -229,6 +229,16 @@ class RecordUsageTests(TestCase):
         self.assertEqual((row.user, row.feature, row.input_tokens, row.output_tokens), (self.user, 'embed', 50, 0))
         self.assertEqual(row.credits, Decimal('0.010'))
 
+    def test_model_names_fall_back_to_gms_chat_model(self):
+        from .services.llm import chat_model
+        with patch.dict('os.environ', {'GMS_CHAT_MODEL': 'model-a', 'ANALYSIS_MODEL': '', 'CHAT_MODEL': 'model-b'}), \
+                patch('ai.services.llm.dotenv_values', return_value={}):
+            self.assertEqual(chat_model('ANALYSIS_MODEL'), 'model-a')  # 비어 있으면 공통 값
+            self.assertEqual(chat_model('CHAT_MODEL'), 'model-b')      # 따로 적으면 그 값
+        with patch.dict('os.environ', {'GMS_CHAT_MODEL': '', 'ANALYSIS_MODEL': ''}), \
+                patch('ai.services.llm.dotenv_values', return_value={}):
+            self.assertEqual(chat_model('ANALYSIS_MODEL'), 'gpt-4o-mini')
+
     def test_record_failure_does_not_stop_analysis(self):
         self.answer('{"type": "result"}')
         with patch('ai.services.usage.LlmUsage.objects.create', side_effect=RuntimeError('DB 고장')), \
