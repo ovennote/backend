@@ -12,8 +12,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
+from ai.models import AIAnalysis
 from bakings.models import BakingPage, Version
+from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
+from community.recipe_book import version_changes
 
 from .aggregates import ingredient_changes, month_starts
 from .serializers import DashboardQuerySerializer, DashboardSerializer
@@ -80,7 +83,42 @@ class DashboardView(APIView):
                 for p in pages
             ],
             'focus': self._focus(focus_page) if focus_page else None,
+            'recentVersion': self._recent_version(user, request),
         })
+
+    @staticmethod
+    def _recent_version(user, request):
+        """메인 홈 '최근 남긴 기록' (OVENOTE-154). 내가 가장 최근에 쓴 버전(비공개 포함), 없으면 None.
+
+        바꾼 점은 같은 페이지의 바로 앞 버전(비공개 포함) 대비. 내 기록만 보는 화면이라 공개 여부를 따지지 않는다.
+        """
+        current = (
+            Version.objects.filter(page__user=user)
+            .select_related('page__menu')
+            .annotate(has_analysis=Exists(AIAnalysis.objects.filter(version=OuterRef('pk'))))
+            .order_by('-created_at', '-id')
+            .first()
+        )
+        if current is None:
+            return None
+        previous = (
+            Version.objects.filter(page_id=current.page_id, version_no__lt=current.version_no)
+            .order_by('-version_no').first()
+        )
+        photo = current.photos.order_by('order', 'id').first()
+        return {
+            'versionId': current.pk,
+            'versionNo': current.version_no,
+            'pageId': current.page_id,
+            'pageTitle': current.page.title,
+            'menu': _menu(current.page),
+            'thumbnailUrl': _photo_url(photo, request) if photo else None,
+            'resultText': current.symptom_text,
+            'changes': version_changes(previous, current),
+            'isPublic': current.is_public,
+            'hasAnalysis': current.has_analysis,
+            'createdAt': current.created_at,
+        }
 
     @staticmethod
     def _focus(page):
