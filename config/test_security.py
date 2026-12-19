@@ -168,6 +168,7 @@ class AnonymousAccessTests(SecurityBase):
             ('get', reverse('dashboard:dashboard'), None),
             ('get', reverse('community:recipe-book'), None),
             ('get', reverse('community:recipe-book-analyses'), None),
+            ('get', reverse('recipes:recipe-recommended'), None),
             ('post', reverse('bakings:page-create'), {'title': 'x'}),
             ('post', reverse('bakings:image-upload'), {}),
             ('post', reverse('community:version-comments', args=[self.public.pk]), {'content': 'x'}),

@@ -228,3 +228,101 @@ class RecipeApiTests(APITestCase):
         res = self.client.get(reverse('recipes:recipe-detail', args=[99999]))
         self.assertEqual(res.status_code, 404)
         self.assertEqual(res.data['code'], 'RECIPE_NOT_FOUND')
+
+
+class RecommendedRecipesApiTests(APITestCase):
+    """GET /recipes/recommended/ — 고르는 규칙은 ai/test_recipe_recommend.py에서, 여기서는 API 모양만 본다 (OVENOTE-110)"""
+
+    @classmethod
+    def setUpTestData(cls):
+        from django.contrib.auth import get_user_model
+
+        from bakings.models import BakingPage, SymptomTag, VersionSymptom
+
+        cls.me = get_user_model().objects.create_user(email='me@example.com', password='pw', nickname='도연')
+        cls.macaron = Menu.objects.create(name='마카롱', category='제과')
+        cls.cookie = Menu.objects.create(name='초코칩쿠키', category='제과')
+        cls.madeleine = Menu.objects.create(name='마들렌', category='제과')
+        cls.recipes = {}
+        for title, menu, level, skills in [
+            ('마카롱 기본', cls.macaron, 'normal', ['meringue', 'macaronage']),
+            ('마카롱 어려운', cls.macaron, 'hard', ['meringue', 'macaronage']),
+            ('초코칩 쿠키', cls.cookie, 'easy', ['creaming']),
+            ('마들렌', cls.madeleine, 'easy', ['resting']),
+            ('쉬운 머핀', None, 'easy', []),
+        ]:
+            cls.recipes[title] = Recipe.objects.create(
+                title=title, menu=menu, difficulty=level, techniques=skills, source_type=Recipe.SourceType.SEED,
+                source_name='팀 직접 입력', image_url='https://example.com/a.jpg',
+                ingredients=[{'name': '버터', 'amount': 100, 'unit': 'g'}], steps=['섞는다'],
+            )
+        cls.no_feet = SymptomTag.objects.create(menu=cls.macaron, name='피에 없음', description='-',
+                                                causes=['마카로나주 과다로 반죽이 묽음'])
+        cls.BakingPage, cls.VersionSymptom = BakingPage, VersionSymptom
+
+    def url(self, **params):
+        return reverse('recipes:recipe-recommended') + ('?' + '&'.join(f'{k}={v}' for k, v in params.items())
+                                                       if params else '')
+
+    def fail_macaron(self, base_recipe=None):
+        page = self.BakingPage.objects.create(user=self.me, menu=self.macaron, title='마카롱', base_recipe=base_recipe)
+        version = Version.objects.create(page=page, version_no=1, oven_temp=150, bake_minutes=14, symptom_text='-')
+        self.VersionSymptom.objects.create(version=version, tag=self.no_feet)
+
+    def test_needs_login(self):
+        self.assertEqual(self.client.get(self.url()).status_code, 401)
+
+    def test_new_user_gets_easy_recipes_from_different_menus(self):
+        self.client.force_authenticate(self.me)
+        res = self.client.get(self.url())
+        self.assertEqual(res.status_code, 200)
+        items = res.data['items']
+        self.assertEqual(len(items), 4)
+        self.assertEqual(items[0]['difficulty'], 'easy')
+        self.assertEqual(items[0]['reason'], '새로 도전해 볼 쉬운 레시피')
+        menus = [item['menuId'] for item in items]
+        self.assertEqual(len(menus), len(set(menus)))  # 메뉴마다 하나씩
+        self.assertEqual(set(items[0]), {
+            'recipeId', 'menuId', 'menuName', 'title', 'servings', 'ovenTemp', 'bakeMinutes', 'ingredientCount',
+            'stepCount', 'sourceType', 'sourceName', 'imageUrl', 'verified', 'difficulty', 'reason',
+        })
+
+    def test_failed_macaron_gets_macaronage_recipe_with_reason_first(self):
+        self.fail_macaron()
+        self.client.force_authenticate(self.me)
+        first = self.client.get(self.url()).data['items'][0]
+        self.assertEqual(first['recipeId'], self.recipes['마카롱 기본'].id)
+        self.assertEqual(first['menuName'], '마카롱')
+        self.assertIn('피에 없음을 줄이는 마카로나주 연습', first['reason'])
+
+    def test_started_recipe_is_excluded(self):
+        self.fail_macaron(base_recipe=self.recipes['마카롱 기본'])
+        self.client.force_authenticate(self.me)
+        ids = [item['recipeId'] for item in self.client.get(self.url(size=8)).data['items']]
+        self.assertNotIn(self.recipes['마카롱 기본'].id, ids)
+        self.assertIn(self.recipes['마카롱 어려운'].id, ids)
+
+    def test_untagged_recipe_still_has_difficulty(self):
+        Recipe.objects.update(difficulty='', techniques=[])
+        self.client.force_authenticate(self.me)
+        items = self.client.get(self.url(size=8)).data['items']
+        self.assertTrue(items)
+        self.assertTrue(all(item['difficulty'] in ('easy', 'normal', 'hard') for item in items))
+
+    def test_size(self):
+        self.client.force_authenticate(self.me)
+        self.assertEqual(len(self.client.get(self.url(size=2)).data['items']), 2)
+        for bad in (0, 9, 'x'):
+            with self.subTest(bad):
+                self.assertEqual(self.client.get(self.url(size=bad)).status_code, 400)
+
+    def test_query_count_does_not_grow_with_recipes(self):
+        self.fail_macaron()
+        self.client.force_authenticate(self.me)
+        with self.assertNumQueries(7) as ctx:
+            self.client.get(self.url(size=8))
+        for i in range(10):
+            Recipe.objects.create(title=f'추가 {i}', menu=self.cookie, difficulty='easy', techniques=[],
+                                  source_type=Recipe.SourceType.YOUTUBE, source_name='채널')
+        with self.assertNumQueries(len(ctx.captured_queries)):
+            self.client.get(self.url(size=8))

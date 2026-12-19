@@ -2,13 +2,18 @@ from django.db.models import Case, IntegerField, Q, Value, When
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
+from ai.services.recipe_recommend import recommend_recipes
 from accounts.views import PublicAPIView
 from config.pagination import ListPagination
 
 from .models import Recipe
-from .serializers import RecipeDetailSerializer, RecipeQuerySerializer, RecipeSummarySerializer
+from .serializers import (
+    RecipeDetailSerializer, RecipeQuerySerializer, RecipeSummarySerializer, RecommendedListSerializer,
+    RecommendedQuerySerializer, RecommendedRecipeSerializer,
+)
 
 RECIPE_NOT_FOUND = {'code': 'RECIPE_NOT_FOUND', 'message': '레시피를 찾을 수 없어요.'}
 
@@ -54,6 +59,29 @@ class RecipeListView(PublicAPIView):
             recipe_queryset(data.get('menuId'), data.get('q', '')), request, view=self,
         )
         return paginator.get_paginated_response(RecipeSummarySerializer(recipes, many=True).data)
+
+
+class RecommendedRecipesView(APIView):
+    """GET /api/v1/recipes/recommended/?size — 내 실패와 실력에 맞춘 레시피 추천 (OVENOTE-110)
+
+    고르는 규칙은 ai.services.recipe_recommend(OVENOTE-114)에 있다. AI(GMS)는 부르지 않는다.
+    기록이 없는 새 사용자는 서로 다른 메뉴의 쉬운 레시피가 나온다. 이미 시작해 본 레시피는 빠진다.
+    """
+
+    @extend_schema(
+        parameters=[OpenApiParameter('size', int, required=False, description='기본 4, 최대 8')],
+        responses={200: RecommendedListSerializer, 400: None, 401: ErrorSerializer},
+        tags=['recipes'],
+    )
+    def get(self, request):
+        query = RecommendedQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        picked = recommend_recipes(request.user, k=query.validated_data['size'])
+        recipes = Recipe.objects.select_related('menu').in_bulk([item['recipeId'] for item in picked])
+        ordered = [recipes[item['recipeId']] for item in picked]  # 점수 높은 순 그대로
+        reasons = {item['recipeId']: item['reason'] for item in picked}
+        data = RecommendedRecipeSerializer(ordered, many=True, context={'reasons': reasons}).data
+        return Response({'items': data})
 
 
 class RecipeDetailView(PublicAPIView):

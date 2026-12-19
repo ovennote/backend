@@ -4,6 +4,7 @@ from rest_framework import serializers
 from bakings.serializers import IngredientSerializer
 
 from .models import Recipe
+from .tagging import tag_recipe
 
 
 class RecipeQuerySerializer(serializers.Serializer):
@@ -70,3 +71,29 @@ class RecipeDetailSerializer(RecipeSummarySerializer):
             'ovenTemp': obj.oven_temp, 'bakeMinutes': obj.bake_minutes,
             'restMinutes': obj.rest_minutes, 'restType': obj.rest_type or None,
         }
+
+
+class RecommendedQuerySerializer(serializers.Serializer):
+    size = serializers.IntegerField(min_value=1, max_value=8, required=False, default=4)
+
+
+class RecommendedRecipeSerializer(RecipeSummarySerializer):
+    """GET /recipes/recommended/ 항목 — 목록 항목 + 난이도 + 추천 이유 (OVENOTE-110)"""
+
+    difficulty = serializers.SerializerMethodField()
+    reason = serializers.SerializerMethodField()
+
+    class Meta(RecipeSummarySerializer.Meta):
+        fields = RecipeSummarySerializer.Meta.fields + ['difficulty', 'reason']
+
+    @extend_schema_field(serializers.ChoiceField(choices=Recipe.Difficulty.choices))
+    def get_difficulty(self, obj):
+        # tag_recipes를 아직 안 돌린 DB에서도 추천 서비스와 같은 값을 보여 준다
+        return obj.difficulty or tag_recipe(obj)[0]
+
+    def get_reason(self, obj) -> str:
+        return self.context['reasons'][obj.id]
+
+
+class RecommendedListSerializer(serializers.Serializer):
+    items = RecommendedRecipeSerializer(many=True)
