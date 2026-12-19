@@ -504,6 +504,14 @@ class PhotoTests(MacaronVersionMixin, TestCase):
         with self.assertLogs('ai.services.photos', 'WARNING'):
             self.assertEqual(encode_photos(self.version), [])
 
+    def test_broken_photo_is_not_in_photo_ids(self):
+        broken = self.add_photo(0, data=b'not an image')
+        ok = self.add_photo(1)
+        with self.assertLogs('ai.services.photos', 'WARNING'):
+            result, _ = self.analyze()
+        self.assertEqual(result['photo_ids'], [ok.pk])
+        self.assertNotIn(broken.pk, result['photo_ids'])
+
     def analyze(self):
         answer = {'type': 'result', 'cause': '원인', 'improvements': []}
         usage = {'model': 'gpt-4o-mini', 'input_tokens': 1, 'output_tokens': 1}
@@ -516,12 +524,14 @@ class PhotoTests(MacaronVersionMixin, TestCase):
         self.add_photo(1)
         result, fake_chat = self.analyze()
         self.assertEqual(result['photo_count'], 2)
+        self.assertEqual(result['photo_ids'], [p.pk for p in self.version.photos.order_by('order')])
         self.assertEqual(len(fake_chat.call_args.kwargs['images']), 2)
         self.assertIn('[사진]\n2장 첨부', fake_chat.call_args.args[1])
 
     def test_analysis_without_photo(self):
         result, fake_chat = self.analyze()
         self.assertEqual(result['photo_count'], 0)
+        self.assertEqual(result['photo_ids'], [])
         self.assertEqual(fake_chat.call_args.kwargs['images'], [])
         self.assertNotIn('[사진]', fake_chat.call_args.args[1])
 

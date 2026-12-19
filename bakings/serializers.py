@@ -486,7 +486,7 @@ class VersionDetailSerializer(serializers.ModelSerializer):
     @extend_schema_field(AnalysisResultSerializer(allow_null=True))
     def get_analysis(self, obj):
         analysis = self._analysis(obj)
-        return AnalysisResultSerializer(analysis).data if analysis else None
+        return AnalysisResultSerializer(analysis, context=self.context).data if analysis else None
 
     def get_analysisStale(self, obj) -> bool:
         """분석 뒤 분석 입력값이 바뀌었으면 True → '재분석' 버튼"""

@@ -172,12 +172,12 @@ def analyze_version(version) -> dict:
     돌려주는 것 (저장은 [BE]에서):
       결과:   {"type": "result", "cause", "improvements", "clues", "sources", "model", "prompt_version", "usage"}
       되묻기: {"type": "question", "question", "clues", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
-      photo_count = AI에게 실제로 보낸 사진 수 (OVENOTE-94)
+      photo_count = AI에게 실제로 보낸 사진 수 (OVENOTE-94), photo_ids = 그 사진들의 id (OVENOTE-92, 화면에 보여 줌)
       clues = AI가 기록에서 찾은 단서(v3). 저장용은 아니고 시험·디버깅용
     """
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
     from .llm import chat_json
-    from .photos import encode_photos
+    from .photos import encode_photo_items
     from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
     from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
 
@@ -189,7 +189,8 @@ def analyze_version(version) -> dict:
     except KnowledgeUnavailable:
         knowledge = []  # 벡터DB가 없어도 분석은 한다. 지시서 6번(지어내지 마)이 있어서 근거 없으면 되묻기 쉽다
 
-    images = encode_photos(version)  # 앞 2장. 사진이 없으면 빈 목록
+    photo_items = encode_photo_items(version)  # 앞 2장. 사진이 없으면 빈 목록
+    images = [url for _, url in photo_items]
     data, usage = chat_json(
         ANALYSIS_SYSTEM, build_analysis_input(version, knowledge, len(images)), account=account, images=images,
     )
@@ -201,5 +202,6 @@ def analyze_version(version) -> dict:
         result["improvements"], dropped = check_improvement_numbers(result["improvements"], knowledge)
     return {
         **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
+        "photo_ids": [pk for pk, _ in photo_items],
         "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,
     }

@@ -26,6 +26,13 @@ class AnalysisRecommendationSerializer(serializers.Serializer):
     solvedInVersionId = serializers.IntegerField(help_text='그 페이지에서 별 5개로 극복한 버전')
 
 
+class AnalysisPhotoSerializer(serializers.Serializer):
+    """AI가 분석할 때 함께 본 사진 (OVENOTE-92). 버전 사진(VersionImage)과 같은 모양"""
+
+    imageId = serializers.IntegerField()
+    url = serializers.CharField()
+
+
 def _source_items(sources):
     """참고자료 본문 목록을 화면용 칩 {id, title}로. 본문이 길어서 앞부분만 제목으로 쓴다."""
     items = []
@@ -48,6 +55,7 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     isGuess = serializers.BooleanField(source='is_guess')
     sources = serializers.SerializerMethodField()
     recommendations = serializers.SerializerMethodField()
+    photos = serializers.SerializerMethodField()
     promptVersion = serializers.CharField(source='prompt_version')
     createdAt = serializers.DateTimeField(source='created_at')
 
@@ -55,7 +63,7 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
         model = AIAnalysis
         fields = [
             'analysisId', 'versionId', 'type', 'cause', 'improvements', 'isGuess',
-            'sources', 'recommendations', 'model', 'promptVersion', 'createdAt',
+            'sources', 'recommendations', 'photos', 'model', 'promptVersion', 'createdAt',
         ]
 
     def get_type(self, obj) -> str:
@@ -69,6 +77,22 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     @extend_schema_field(AnalysisRecommendationSerializer(many=True))
     def get_recommendations(self, obj):
         return hydrate_recommendations(obj.recommendations)
+
+    @extend_schema_field(AnalysisPhotoSerializer(many=True))
+    def get_photos(self, obj):
+        """AI가 본 사진 중 지금도 글에 남아 있는 것만, 보낸 순서대로. 이 기능 전에 한 분석은 빈 목록"""
+        if not obj.photo_ids:
+            return []
+        current = {photo.pk: photo for photo in obj.version.photos.all()}
+        request = self.context.get('request')
+        items = []
+        for pk in obj.photo_ids:
+            photo = current.get(pk)
+            if photo is None:
+                continue
+            url = photo.image.url
+            items.append({'imageId': pk, 'url': request.build_absolute_uri(url) if request else url})
+        return items
 
 
 class AnalysisQuestionSerializer(serializers.Serializer):
