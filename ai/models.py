@@ -21,6 +21,8 @@ class AIAnalysis(models.Model):
     sources = models.JSONField('참고자료', default=list, blank=True)
     # 같은 실패를 극복한 글 [{versionId, similarity}] 스냅샷 (OVENOTE-119, ai/recommendations.py)
     recommendations = models.JSONField('극복 글 추천', default=list, blank=True)
+    # AI가 실제로 본 사진 id (앞 2장, 열지 못한 사진은 빠짐). 화면에 '사진 N장도 함께 봤어요' (OVENOTE-92)
+    photo_ids = models.JSONField('분석에 쓴 사진', default=list, blank=True)
     # 분석 입력값(레시피·굽기·환경·목표·증상·추가 정보·사진) 해시. 지금 글과 다르면 analysisStale
     content_hash = models.CharField('입력 해시', max_length=64)
     model = models.CharField('모델', max_length=50, blank=True)

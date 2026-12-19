@@ -28,12 +28,22 @@ def _to_data_url(photo) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
-def encode_photos(version) -> list[str]:
-    """글의 앞 사진 MAX_PHOTOS장을 AI에게 보낼 글자 목록으로. 사진이 없으면 빈 목록."""
-    urls = []
-    for photo in version.photos.order_by("order", "id")[:MAX_PHOTOS]:
+def photos_for_ai(version) -> list:
+    """AI에게 보낼 사진 후보: 글의 앞 사진 MAX_PHOTOS장 (사진 순서대로)."""
+    return list(version.photos.order_by("order", "id")[:MAX_PHOTOS])
+
+
+def encode_photo_items(version) -> list[tuple[int, str]]:
+    """[(사진 id, 글자로 바꾼 사진)]. 어떤 사진을 실제로 보냈는지 분석 결과에 남기려고 id도 같이 준다 (OVENOTE-92)."""
+    items = []
+    for photo in photos_for_ai(version):
         try:
-            urls.append(_to_data_url(photo))
+            items.append((photo.pk, _to_data_url(photo)))
         except Exception as e:  # 파일이 없거나 깨졌어도 글만으로 분석은 계속한다
             logger.warning("사진을 열지 못해 빼고 분석합니다(photo=%s): %s", photo.pk, e)
-    return urls
+    return items
+
+
+def encode_photos(version) -> list[str]:
+    """글의 앞 사진 MAX_PHOTOS장을 AI에게 보낼 글자 목록으로. 사진이 없으면 빈 목록."""
+    return [url for _, url in encode_photo_items(version)]

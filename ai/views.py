@@ -79,6 +79,7 @@ def _save(version, outcome, current_hash):
             'is_guess': outcome['is_guess'],
             'sources': outcome['sources'],
             'recommendations': safe_find_recommendations(version),
+            'photo_ids': outcome.get('photo_ids', []),
             'content_hash': current_hash,
             'model': outcome['model'],
             'prompt_version': outcome['prompt_version'],
@@ -90,7 +91,11 @@ def _save(version, outcome, current_hash):
     return analysis
 
 
-def _analyze(version, after_answers=False):
+def _result(analysis, request):
+    return AnalysisResultSerializer(analysis, context={'request': request}).data
+
+
+def _analyze(request, version, after_answers=False):
     """LLM 1회(실패 시 재시도 1회) → 결과면 저장해 201, 되묻기면 저장 없이 200."""
     lock = f'ai-analysis:{version.pk}'
     if not cache.add(lock, 1, LOCK_SECONDS):
@@ -111,7 +116,7 @@ def _analyze(version, after_answers=False):
 
     with transaction.atomic():
         analysis = _save(version, outcome, current_hash)
-    return Response(AnalysisResultSerializer(analysis).data, status=status.HTTP_201_CREATED)
+    return Response(_result(analysis, request), status=status.HTTP_201_CREATED)
 
 
 class VersionAnalysisView(APIView):
@@ -138,7 +143,7 @@ class VersionAnalysisView(APIView):
         analysis = _existing(version)
         if analysis is None:
             return Response(ANALYSIS_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-        return Response(AnalysisResultSerializer(analysis).data)
+        return Response(_result(analysis, request))
 
     @extend_schema(
         request=None,
@@ -155,10 +160,10 @@ class VersionAnalysisView(APIView):
         analysis = _existing(version)
         if analysis is not None and analysis.content_hash == content_hash(version):
             return Response(
-                {**ANALYSIS_ALREADY_EXISTS, 'analysis': AnalysisResultSerializer(analysis).data},
+                {**ANALYSIS_ALREADY_EXISTS, 'analysis': _result(analysis, request)},
                 status=status.HTTP_409_CONFLICT,
             )
-        return _analyze(version)
+        return _analyze(request, version)
 
 
 class VersionAnalysisAnswersView(APIView):
@@ -187,5 +192,5 @@ class VersionAnalysisAnswersView(APIView):
         append_answers(version, answers)
         # 해시·주문서가 새 추가 정보를 쓰도록 다시 읽는다
         version = _version_queryset().get(pk=version.pk)
-        return _analyze(version, after_answers=True)
+        return _analyze(request, version, after_answers=True)
 

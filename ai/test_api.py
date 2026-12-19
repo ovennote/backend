@@ -3,15 +3,18 @@
 LLM(GMS)은 부르지 않는다: ai.runner.call_analysis_service를 가짜로 바꾸거나 LLM_MOCK을 쓴다.
 OVENOTE-88 서비스 테스트(ai/tests.py)와 파일을 나눠 두었다.
 """
+import shutil
+import tempfile
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
+from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 
 from .models import AIAnalysis
 from .runner import AnalysisFailed, normalize
@@ -267,6 +270,82 @@ class AnalysisApiTests(TestCase):
         res = self.client.post(analysis_url(self.version.pk))
         self.assertEqual(res.status_code, 201)
         self.assertIn('[테스트 응답]', res.json()['cause'])
+
+
+@override_settings(LLM_MOCK='')
+class AnalysisPhotosApiTests(TestCase):
+    """분석 결과의 photos: AI가 함께 본 사진 (OVENOTE-92). 사진 파일은 임시 폴더에 둔다."""
+
+    def setUp(self):
+        cache.clear()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=media)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.user = User.objects.create_user(email='a@example.com', password='pw', nickname='도연')
+        menu = Menu.objects.create(name='마카롱', category='제과')
+        tag = SymptomTag.objects.create(menu=menu, name='피에 없음', description='-')
+        page = BakingPage.objects.create(user=self.user, menu=menu, title='마카롱 연습')
+        self.version = Version.objects.create(page=page, version_no=1, oven_temp=150, bake_minutes=14,
+                                              symptom_text='피에가 안 생겼어요', is_public=True)
+        VersionSymptom.objects.create(version=self.version, tag=tag)
+        self.photos = [self.add_photo(order) for order in range(3)]
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def add_photo(self, order):
+        photo = VersionPhoto(version=self.version, uploader=self.user, order=order)
+        photo.image.save(f'p{order}.jpg', ContentFile(b'jpg'), save=True)
+        return photo
+
+    def analyze(self, photo_ids):
+        with mock.patch(SERVICE, return_value=result(photo_ids=photo_ids)):
+            return self.client.post(analysis_url(self.version.pk))
+
+    def test_result_returns_photos_ai_saw_in_order(self):
+        first, second, _ = self.photos
+        res = self.analyze([first.pk, second.pk])
+        self.assertEqual(res.status_code, 201)
+        photos = res.json()['photos']
+        self.assertEqual([p['imageId'] for p in photos], [first.pk, second.pk])
+        self.assertTrue(photos[0]['url'].startswith('http://testserver/media/'))
+        self.assertEqual(AIAnalysis.objects.get().photo_ids, [first.pk, second.pk])
+
+    def test_get_and_version_detail_show_photos(self):
+        first = self.photos[0]
+        self.analyze([first.pk])
+        res = self.client.get(analysis_url(self.version.pk))
+        self.assertEqual([p['imageId'] for p in res.json()['photos']], [first.pk])
+        detail = self.client.get(reverse('bakings:version-detail', args=[self.version.pk])).json()
+        self.assertEqual([p['imageId'] for p in detail['analysis']['photos']], [first.pk])
+        self.assertTrue(detail['analysis']['photos'][0]['url'].startswith('http://testserver/media/'))
+
+    def test_deleted_photo_is_left_out(self):
+        first, second, _ = self.photos
+        self.analyze([first.pk, second.pk])
+        first.delete()
+        res = self.client.get(analysis_url(self.version.pk))
+        self.assertEqual([p['imageId'] for p in res.json()['photos']], [second.pk])
+
+    def test_no_photos_is_empty_list(self):
+        self.assertEqual(self.analyze([]).json()['photos'], [])
+
+    def test_bad_photo_ids_from_service_are_ignored(self):
+        res = self.analyze(['1', None, self.photos[0].pk])
+        self.assertEqual([p['imageId'] for p in res.json()['photos']], [self.photos[0].pk])
+
+    @override_settings(LLM_MOCK='result')
+    def test_mock_marks_first_two_photos(self):
+        res = self.client.post(analysis_url(self.version.pk))
+        self.assertEqual([p['imageId'] for p in res.json()['photos']], [p.pk for p in self.photos[:2]])
+
+    def test_photos_kept_when_answers_lead_to_guess(self):
+        with mock.patch(SERVICE, return_value={**question(), 'photo_ids': [self.photos[0].pk]}):
+            res = self.client.post(answers_url(self.version.pk), {'answers': ['네']}, format='json')
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(res.json()['isGuess'])
+        self.assertEqual([p['imageId'] for p in res.json()['photos']], [self.photos[0].pk])
 
 
 class ServiceBridgeTests(TestCase):

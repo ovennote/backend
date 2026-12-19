@@ -56,17 +56,21 @@ def append_answers(version, answers: list[str]) -> None:
 
 
 def _mock_analysis(version) -> dict:
-    """LLM_MOCK 응답. 'question'이면 답변 전에는 되묻고, 답변 뒤에는 결과를 낸다."""
+    """LLM_MOCK 응답. 'question'이면 답변 전에는 되묻고, 답변 뒤에는 결과를 낸다.
+    사진은 실제 분석처럼 앞 2장을 '본 사진'으로 남긴다 (파일은 열지 않는다)."""
+    from ai.services.photos import photos_for_ai
+
     usage = {'model': 'mock', 'input_tokens': 0, 'output_tokens': 0}
+    photo_ids = [photo.pk for photo in photos_for_ai(version)]
     if settings.LLM_MOCK == 'question' and not has_answers(version):
         return {'type': 'question', 'question': '[테스트 응답] 반죽을 어느 정도까지 섞었나요?',
-                'sources': [], 'model': 'mock', 'prompt_version': 'mock', 'usage': usage}
+                'sources': [], 'model': 'mock', 'prompt_version': 'mock', 'usage': usage, 'photo_ids': photo_ids}
     tags = ', '.join(t.name for t in version.symptoms.all()) or '증상'
     return {
         'type': 'result',
         'cause': f'[테스트 응답] {tags}의 원인 예시예요. 실제 분석이 아니에요.',
         'improvements': [f'굽기 온도 {version.oven_temp}℃ → {max(version.oven_temp - 10, 0)}℃'],
-        'sources': [], 'model': 'mock', 'prompt_version': 'mock', 'usage': usage,
+        'sources': [], 'model': 'mock', 'prompt_version': 'mock', 'usage': usage, 'photo_ids': photo_ids,
     }
 
 
@@ -107,6 +111,8 @@ def normalize(raw: dict) -> dict:
         'prompt_version': raw.get('prompt_version', ''),
         'input_tokens': usage.get('input_tokens') or 0,
         'output_tokens': usage.get('output_tokens') or 0,
+        # AI가 실제로 본 사진 id (OVENOTE-92). 되묻기 뒤 '추정' 결과로 바뀌어도 같이 남는다
+        'photo_ids': [pk for pk in raw.get('photo_ids') or [] if isinstance(pk, int)],
     }
     if raw.get('type') == 'question':
         questions = _clean_texts(raw.get('questions') or raw.get('question'), MAX_QUESTIONS)
