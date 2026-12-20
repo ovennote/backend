@@ -11,5 +11,7 @@ urlpatterns = [
     path('feed/', views.FeedView.as_view(), name='feed'),
     path('versions/<int:version_id>/likes/', views.VersionLikeView.as_view(), name='version-likes'),
     path('versions/<int:version_id>/comments/', views.VersionCommentListView.as_view(), name='version-comments'),
+    path('search/similar-failures/', views.SimilarFailureSearchView.as_view(), name='similar-failures'),
+    path('versions/<int:version_id>/similar/', views.VersionSimilarFailuresView.as_view(), name='version-similar'),
     path('comments/<int:comment_id>/', views.CommentDetailView.as_view(), name='comment-detail'),
 ]

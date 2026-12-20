@@ -227,6 +227,8 @@ REST_FRAMEWORK = {
         'ai_analysis': '10/min',
         # 댓글 도배 방지 (작성만, 수정·삭제는 제외)
         'comment': '20/min',
+        # '나도 같은 실패' 검색: 검색어 임베딩이 GMS 크레딧을 쓰므로 사용자(비로그인은 IP)당 제한
+        'similar_search': '20/min',
     },
 }
 

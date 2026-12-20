@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 from accounts.models import Follow
 from ai.models import AIAnalysis
 from ai.runner import content_hash
+from ai.similar_failures import search_failures, similar_to_my_version
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from bakings.models import BakingPage, Version, VersionPhoto, VersionSymptom
 from bakings.serializers import _photo_url
@@ -40,6 +41,9 @@ from .serializers import (
     LikeStateSerializer,
     RecipeBookQuerySerializer,
     RecipeBookSerializer,
+    SimilarFailureListSerializer,
+    SimilarFailureQuerySerializer,
+    SimilarToVersionSerializer,
 )
 
 OWN_PAGE_BOOKMARK = {'code': 'OWN_PAGE_BOOKMARK', 'message': '내 페이지는 북마크하지 않아도 레시피북에서 볼 수 있어요.'}
@@ -367,6 +371,108 @@ class FeedView(APIView):
         siblings = _public_siblings(versions)
         items = [_feed_item(v, siblings[v.page_id], request) for v in versions]
         return paginator.get_paginated_response(items)
+
+
+# ---- '나도 같은 실패' 검색 (OVENOTE-156, API 명세 11장) ----
+
+
+class SimilarSearchThrottle(UserRateThrottle):
+    """검색어 임베딩 1번 = GMS 크레딧이라 사용자(비로그인은 IP)당 횟수를 묶는다."""
+    scope = 'similar_search'
+
+
+def _solved_versions(page_ids):
+    """{페이지 id: 극복한 첫 공개 버전 id} = 공개 별 5개 버전 중 가장 먼저 쓴 것 (극복 글 추천과 같은 기준)."""
+    solved = {}
+    for page_id, version_id in (
+        Version.objects.filter(page_id__in=page_ids, is_public=True, rating=OVERCOME_RATING)
+        .order_by('version_no', 'id')
+        .values_list('page_id', 'id')
+    ):
+        solved.setdefault(page_id, version_id)
+    return solved
+
+
+def _similar_response(request, view, ranked, method):
+    """[(version_id, score)] → 피드 카드 + similarity · solvedInVersionId. 순위는 그대로, 한 쪽씩 나눠 준다."""
+    paginator = ListPagination()
+    page_rows = paginator.paginate_queryset(ranked, request, view=view)
+    scores = dict(page_rows)
+    versions = {v.id: v for v in feed_queryset(request.user).filter(pk__in=scores)}
+    siblings = _public_siblings(list(versions.values()))
+    solved = _solved_versions({v.page_id for v in versions.values()})
+    items = []
+    for version_id, score in page_rows:
+        version = versions.get(version_id)
+        if version is None:  # 순위를 매긴 뒤 비공개·삭제됨
+            continue
+        item = _feed_item(version, siblings[version.page_id], request)
+        item['similarity'] = score
+        item['solvedInVersionId'] = solved.get(version.page_id)
+        items.append(item)
+    response = paginator.get_paginated_response(items)
+    response.data['method'] = method
+    return response
+
+
+SIMILAR_PAGE_PARAMS = [
+    OpenApiParameter('page', int, required=False),
+    OpenApiParameter('size', int, required=False, description='기본 20, 최대 50 (결과는 상위 30개까지)'),
+]
+
+
+class SimilarFailureSearchView(APIView):
+    """GET /api/v1/search/similar-failures/?q&menuId&symptomIds&overcomeOnly&page&size"""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [SimilarSearchThrottle]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter('q', str, required=True, description='찾고 싶은 실패 설명 (100자)'),
+            OpenApiParameter('menuId', int, required=False),
+            OpenApiParameter('symptomIds', str, required=False, description='증상 태그 id 쉼표 구분. 하나라도 겹치면 포함'),
+            OpenApiParameter('overcomeOnly', bool, required=False, description='true면 극복 완료 페이지의 글만'),
+            *SIMILAR_PAGE_PARAMS,
+        ],
+        responses={200: SimilarFailureListSerializer, 400: None, 429: ErrorSerializer},
+        tags=['search'],
+    )
+    def get(self, request):
+        query = SimilarFailureQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        data = query.validated_data
+        user = request.user if request.user.is_authenticated else None
+        ranked, method = search_failures(
+            data['q'].strip(), account=user, menu_id=data.get('menuId'), symptom_ids=data.get('symptomIds'),
+            overcome_only=data['overcomeOnly'], exclude_user=user.pk if user else None,
+        )
+        return _similar_response(request, self, ranked, method)
+
+
+class VersionSimilarFailuresView(APIView):
+    """POST /api/v1/versions/{id}/similar/ — 내 기록과 비슷한 남의 실패 (같은 메뉴에서)"""
+
+    throttle_classes = [SimilarSearchThrottle]
+
+    @extend_schema(
+        request=SimilarToVersionSerializer,
+        parameters=SIMILAR_PAGE_PARAMS,
+        responses={200: SimilarFailureListSerializer, 401: ErrorSerializer, 404: ErrorSerializer,
+                   429: ErrorSerializer},
+        tags=['search'],
+    )
+    def post(self, request, version_id):
+        version = (
+            Version.objects.filter(pk=version_id, page__user=request.user)
+            .select_related('page__menu', 'page__user').prefetch_related('symptoms').first()
+        )
+        if version is None:  # 남의 글·없는 글: 내 글에서만 찾을 수 있다
+            return Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        body = SimilarToVersionSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        ranked, method = similar_to_my_version(version, overcome_only=body.validated_data['overcomeOnly'])
+        return _similar_response(request, self, ranked, method)
 
 
 def _visible_version(request, version_id):
