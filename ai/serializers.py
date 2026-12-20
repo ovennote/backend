@@ -1,7 +1,7 @@
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from .models import AIAnalysis
+from .models import AIAnalysis, AIComparison
 from .recommendations import hydrate_recommendations
 
 SOURCE_TITLE_LENGTH = 40
@@ -155,3 +155,56 @@ class ChatLimitSerializer(serializers.Serializer):
     message = serializers.CharField()
     limit = serializers.IntegerField()
     resetAt = serializers.DateTimeField(help_text='제한이 풀리는 시각(내일 0시, KST)')
+
+
+# ---- 비교 분석 (OVENOTE-158, API 명세 8-2) ----
+
+class ComparisonSerializer(serializers.ModelSerializer):
+    """저장된 비교 분석 (API 명세 8-2 Comparison)
+
+    canRecompare는 페이지 주인에게만 의미가 있어서 남에게는 늘 false (비공개 버전이 새로 생겼는지 드러내지 않게).
+    """
+
+    comparisonId = serializers.IntegerField(source='id')
+    pageId = serializers.IntegerField(source='page_id')
+    versionIds = serializers.ListField(source='version_ids', child=serializers.IntegerField())
+    coveredVersionCount = serializers.IntegerField(source='covered_version_count')
+    canRecompare = serializers.SerializerMethodField()
+    effectiveChanges = serializers.ListField(source='effective_changes', child=serializers.CharField())
+    ineffectiveChanges = serializers.ListField(source='ineffective_changes', child=serializers.CharField())
+    nextSuggestion = serializers.ListField(source='next_suggestion', child=serializers.CharField())
+    isPublic = serializers.BooleanField(source='is_public')
+    promptVersion = serializers.CharField(source='prompt_version')
+    createdAt = serializers.DateTimeField(source='created_at')
+
+    class Meta:
+        model = AIComparison
+        fields = [
+            'comparisonId', 'pageId', 'versionIds', 'coveredVersionCount', 'canRecompare',
+            'effectiveChanges', 'ineffectiveChanges', 'nextSuggestion', 'isPublic', 'model',
+            'promptVersion', 'createdAt',
+        ]
+
+    def get_canRecompare(self, obj) -> bool:
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or user.id != obj.page.user_id:
+            return False
+        current = list(obj.page.versions.values_list('id', flat=True))
+        return len(current) >= 2 and obj.is_outdated(current)
+
+
+class ComparisonRequestSerializer(serializers.Serializer):
+    isPublic = serializers.BooleanField(
+        required=False, help_text='비교 결과 공개 여부. 비공개 버전이 섞여 있으면 필수, 아니면 생략 시 공개',
+    )
+
+
+class ComparisonVisibilitySerializer(serializers.Serializer):
+    isPublic = serializers.BooleanField()
+
+
+class ComparisonConflictSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    message = serializers.CharField()
+    comparison = ComparisonSerializer()

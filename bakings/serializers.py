@@ -231,9 +231,20 @@ class PageDetailSerializer(PageSummarySerializer):
     def get_versions(self, obj):
         return VersionSummarySerializer(self._visible_versions(obj), many=True, context=self.context).data
 
+    # 저장된 AI 비교 분석 (OVENOTE-158, API 명세 8-2). 없거나 남에게 비공개면 null
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_comparison(self, obj):
-        return None
+        from ai.models import AIComparison
+        from ai.serializers import ComparisonSerializer
+
+        try:
+            comparison = obj.comparison
+        except AIComparison.DoesNotExist:
+            return None
+        user = getattr(self.context.get('request'), 'user', None)
+        if not comparison.is_public and getattr(user, 'id', None) != obj.user_id:
+            return None
+        return ComparisonSerializer(comparison, context=self.context).data
 
     # 북마크(community.Bookmark, OVENOTE-36). 로그인 안 했거나 내 페이지면 false
     def get_isBookmarked(self, obj) -> bool:

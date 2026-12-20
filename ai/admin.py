@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AIAnalysis, ChatMessage, ChatSession, LlmUsage
+from .models import AIAnalysis, AIComparison, ChatMessage, ChatSession, LlmUsage
 
 
 @admin.register(AIAnalysis)
@@ -9,6 +9,13 @@ class AIAnalysisAdmin(admin.ModelAdmin):
                     'created_at']
     list_filter = ['model', 'is_guess']
     raw_id_fields = ['version']
+
+
+@admin.register(AIComparison)
+class AIComparisonAdmin(admin.ModelAdmin):
+    list_display = ['id', 'page', 'covered_version_count', 'is_public', 'model', 'updated_at']
+    list_filter = ['is_public', 'model']
+    raw_id_fields = ['page']
 
 
 @admin.register(LlmUsage)
