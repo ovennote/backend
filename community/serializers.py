@@ -134,6 +134,45 @@ class FeedSerializer(serializers.Serializer):
     total = serializers.IntegerField()
 
 
+# ---- '나도 같은 실패' 검색 (OVENOTE-156, API 명세 11장) ----
+
+MAX_SIMILAR_QUERY = 100
+
+
+class SimilarFailureQuerySerializer(serializers.Serializer):
+    q = serializers.CharField(max_length=MAX_SIMILAR_QUERY, error_messages={
+        'required': '찾고 싶은 실패를 적어 주세요.',
+        'blank': '찾고 싶은 실패를 적어 주세요.',
+        'max_length': f'검색어는 {MAX_SIMILAR_QUERY}자까지 쓸 수 있어요.',
+    })
+    menuId = serializers.IntegerField(min_value=1, required=False)
+    symptomIds = serializers.CharField(required=False, allow_blank=True)
+    overcomeOnly = serializers.BooleanField(required=False, default=False)
+
+    validate_symptomIds = FeedQuerySerializer.validate_symptomIds
+
+
+class SimilarToVersionSerializer(serializers.Serializer):
+    overcomeOnly = serializers.BooleanField(required=False, default=False,
+                                            help_text='true면 극복 완료(별 5개) 페이지의 글만')
+
+
+class SimilarFailureItemSerializer(FeedItemSerializer):
+    similarity = serializers.FloatField(help_text='비슷한 정도 0~1 (1에 가까울수록 비슷)')
+    solvedInVersionId = serializers.IntegerField(
+        allow_null=True, help_text='그 페이지에서 극복한(별 5개) 첫 공개 버전. 아직 극복 전이면 null')
+
+
+class SimilarFailureListSerializer(serializers.Serializer):
+    items = SimilarFailureItemSerializer(many=True)
+    page = serializers.IntegerField()
+    size = serializers.IntegerField()
+    total = serializers.IntegerField()
+    method = serializers.ChoiceField(
+        choices=['meaning', 'text'],
+        help_text='meaning: 임베딩(뜻) 검색 / text: 색인이 꺼져 있거나 실패해서 글자 비교로 대신함')
+
+
 class LikeStateSerializer(serializers.Serializer):
     isLiked = serializers.BooleanField()
     likeCount = serializers.IntegerField()
