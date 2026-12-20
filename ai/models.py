@@ -40,6 +40,40 @@ class AIAnalysis(models.Model):
         return f'{self.version} 분석'
 
 
+class AIComparison(models.Model):
+    """페이지(시리즈)의 모든 버전 AI 비교 분석 (API 명세 8-2, ERD 12, OVENOTE-158)
+
+    페이지당 최신 1개만 두고, 버전이 추가·삭제돼 version_ids가 지금 버전과 달라지면 다시 비교해 덮어쓴다.
+    비공개 버전도 들어가므로 남에게 보일지(is_public)는 작성자가 고른다.
+    """
+
+    page = models.OneToOneField('bakings.BakingPage', on_delete=models.CASCADE, related_name='comparison',
+                                verbose_name='페이지')
+    # 비교에 넣은 버전 id (버전 번호 순)
+    version_ids = models.JSONField('비교한 버전', default=list)
+    covered_version_count = models.PositiveSmallIntegerField('비교한 버전 수')
+    effective_changes = models.JSONField('효과 있던 변화', default=list, blank=True)
+    ineffective_changes = models.JSONField('효과 없던 변화', default=list, blank=True)
+    next_suggestion = models.JSONField('다음 시도', default=list, blank=True)
+    is_public = models.BooleanField('공개', default=True)
+    model = models.CharField('모델', max_length=50, blank=True)
+    prompt_version = models.CharField('프롬프트 버전', max_length=30, blank=True)
+    # 다시 비교해 덮어쓰면 새 시각으로 바꾼다(AIAnalysis와 같음). 공개 여부만 바꾸면 updated_at만 바뀐다
+    created_at = models.DateTimeField('분석일', default=timezone.now)
+    updated_at = models.DateTimeField('수정일', auto_now=True)
+
+    class Meta:
+        verbose_name = 'AI 비교 분석'
+        verbose_name_plural = 'AI 비교 분석'
+
+    def __str__(self):
+        return f'{self.page} 비교 분석'
+
+    def is_outdated(self, current_ids) -> bool:
+        """지금 버전 id 집합과 비교한 버전이 다르면 다시 비교할 수 있다 (ERD 12 권장: 개수 대신 집합)."""
+        return set(self.version_ids) != set(current_ids)
+
+
 class LlmUsage(models.Model):
     """AI 가계부 (OVENOTE-39). AI를 1번 부를 때마다 1줄씩 적는다.
 
