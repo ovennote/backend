@@ -1,15 +1,19 @@
+import shutil
+import tempfile
 from datetime import datetime, timedelta
 from unittest import mock
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase
+from django.core.files.base import ContentFile
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from bakings.models import BakingPage, Menu, Version
+from ai.models import AIAnalysis
+from bakings.models import BakingPage, Menu, Version, VersionPhoto
 
 from .aggregates import ingredient_changes, month_starts
 
@@ -91,7 +95,9 @@ class IngredientChangesTests(SimpleTestCase):
         self.assertEqual(ingredient_changes([(1, None)]), {'versionNos': [1], 'rows': []})
 
 
-class DashboardApiTests(TestCase):
+class DashboardFixture:
+    """대시보드 테스트 공통 데이터·도우미"""
+
     def setUp(self):
         cache.clear()
         self.cookie = Menu.objects.create(name='초코칩 쿠키', category='제과')
@@ -113,6 +119,8 @@ class DashboardApiTests(TestCase):
             Version.objects.filter(pk=v.pk).update(created_at=at)
         return v
 
+
+class DashboardApiTests(DashboardFixture, TestCase):
     def test_requires_login(self):
         res = APIClient().get(URL)
         self.assertEqual(res.status_code, 401)
@@ -125,6 +133,7 @@ class DashboardApiTests(TestCase):
         })
         self.assertEqual(res.data['pages'], [])
         self.assertIsNone(res.data['focus'])
+        self.assertIsNone(res.data['recentVersion'])
 
     @mock.patch('dashboard.views.timezone.localtime')
     def test_stats_count_only_my_data_including_private(self, localtime):
@@ -201,5 +210,60 @@ class DashboardApiTests(TestCase):
         for i in range(5):
             p = self.page(title=f'p{i}')
             self.version(p, 1, rating=5)
-        with self.assertNumQueries(4):  # 페이지(집계 포함) · 이번 달 · 지난달 · focus 버전
+        # 페이지(집계 포함) · 이번 달 · 지난달 · focus 버전 · 최근 버전 · 그 앞 버전 · 최근 버전 사진
+        with self.assertNumQueries(7):
             self.client.get(URL)
+
+
+class RecentVersionTests(DashboardFixture, TestCase):
+    """메인 홈 '최근 남긴 기록' (OVENOTE-154)"""
+
+    def setUp(self):
+        super().setUp()
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    def test_latest_version_with_changes_against_private_previous(self):
+        page = self.page(title='조금 덜 달게', menu=self.cookie)
+        self.version(page, 1, ingredients=[g('설탕', 80)], at=timezone.now() - timedelta(days=3))
+        self.version(page, 2, ingredients=[g('설탕', 75)], is_public=False, at=timezone.now() - timedelta(days=2))
+        latest = self.version(page, 3, ingredients=[g('설탕', 70)])
+        Version.objects.filter(pk=latest.pk).update(symptom_text='단맛이 더 편안해졌어요')
+        older_page = self.page(title='예전 페이지')
+        self.version(older_page, 1, at=timezone.now() - timedelta(days=1))
+
+        recent = self.client.get(URL).data['recentVersion']
+        self.assertEqual(recent['versionId'], latest.pk)
+        self.assertEqual((recent['versionNo'], recent['pageId'], recent['pageTitle']), (3, page.pk, '조금 덜 달게'))
+        self.assertEqual(recent['menu'], {'menuId': self.cookie.pk, 'name': '초코칩 쿠키'})
+        self.assertEqual(recent['resultText'], '단맛이 더 편안해졌어요')
+        # 비공개 ver.2(75g)와 비교한다
+        self.assertEqual(recent['changes'], [
+            {'field': 'ingredient', 'label': '설탕', 'before': 75, 'after': 70, 'unit': 'g'},
+        ])
+        self.assertIsNone(recent['thumbnailUrl'])
+        self.assertTrue(recent['isPublic'])
+        self.assertFalse(recent['hasAnalysis'])
+
+    def test_private_latest_is_shown_and_first_version_has_no_changes(self):
+        mine = self.version(self.page(), 1, is_public=False)
+        self.version(self.page(user=self.other), 1)  # 남의 글은 더 최근이어도 안 나온다
+        recent = self.client.get(URL).data['recentVersion']
+        self.assertEqual(recent['versionId'], mine.pk)
+        self.assertFalse(recent['isPublic'])
+        self.assertEqual(recent['changes'], [])
+
+    def test_first_photo_and_analysis_flag(self):
+        version = self.version(self.page(), 1)
+        for order in (1, 0):
+            photo = VersionPhoto(version=version, uploader=self.user, order=order)
+            photo.image.save(f'p{order}.jpg', ContentFile(b'jpg'), save=True)
+        first = version.photos.get(order=0)
+        AIAnalysis.objects.create(version=version, cause='원인', content_hash='x')
+
+        recent = self.client.get(URL).data['recentVersion']
+        self.assertEqual(recent['thumbnailUrl'], f'http://testserver{first.image.url}')
+        self.assertTrue(recent['hasAnalysis'])
