@@ -89,6 +89,7 @@ class LlmUsage(models.Model):
         COMPARISON = 'comparison', '버전 비교'
         CHAT = 'chat', '챗봇'
         SUMMARY = 'summary', '대화 요약'
+        DRAFT = 'draft', '기록 초안 제안'
         EMBED = 'embed', '검색 임베딩'
 
     # 누가 썼나. 회원이 탈퇴해도 쓴 돈은 그대로니까, 줄은 남기고 이름 칸만 비운다

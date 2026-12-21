@@ -18,14 +18,17 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
-from bakings.models import Version
-from bakings.views import NOT_VERSION_OWNER, VERSION_NOT_FOUND
+from bakings.models import BakingPage, Version
+from bakings.views import NOT_PAGE_OWNER, NOT_VERSION_OWNER, PAGE_NOT_FOUND, VERSION_NOT_FOUND
 from config.pagination import ListPagination
 
 from .chat import ChatFailed, ChatTrace, make_title, reset_at, sse, stream_answer, used_today
+from .chat_draft import DraftFailed, suggest_draft
 from .chat_summary import SummaryFailed, summarize_session
 from .models import ChatMessage, ChatSession
 from .serializers import (
+    ChatDraftRequestSerializer,
+    ChatDraftSerializer,
     ChatLimitSerializer,
     ChatMessageCreateSerializer,
     ChatMessageSerializer,
@@ -43,6 +46,12 @@ CHAT_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '몽실이가 답하지 못했
 CHAT_EMPTY = {'code': 'CHAT_EMPTY', 'message': '저장할 대화가 없어요. 몽실이와 먼저 이야기해 주세요.'}
 CHAT_SAVE_IN_PROGRESS = {'code': 'CHAT_SAVE_IN_PROGRESS', 'message': '대화를 정리하고 있어요. 잠시만 기다려 주세요.'}
 SUMMARY_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '대화를 요약하지 못했어요. 잠시 뒤 다시 저장해 주세요.'}
+DRAFT_EMPTY = {'code': 'CHAT_EMPTY', 'message': '기록으로 옮길 대화가 없어요. 몽실이와 먼저 이야기해 주세요.'}
+DRAFT_IN_PROGRESS = {'code': 'CHAT_DRAFT_IN_PROGRESS', 'message': '대화에서 바꿀 값을 고르고 있어요. 잠시만 기다려 주세요.'}
+DRAFT_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '몽실이가 바꿀 값을 고르지 못했어요. 직접 적어 주세요.'}
+
+# 같은 대화·같은 기준 버전이면 제안을 다시 만들지 않는다 (기록 화면을 새로고침해도 크레딧이 들지 않게)
+DRAFT_CACHE_SECONDS = 60 * 60 * 24
 
 # 같은 대화에 동시에 두 번 보내지 않게 잠근다. 답 하나(최대 500토큰) 스트리밍 시간보다 넉넉하게
 LOCK_SECONDS = 120
@@ -122,7 +131,15 @@ class ChatSessionListCreateView(ListAPIView):
 
 
 class ChatSessionDetailView(APIView):
-    """DELETE /api/v1/chat/sessions/{sessionId}/ — 대화 삭제(메시지도 함께)"""
+    """GET·DELETE /api/v1/chat/sessions/{sessionId}/ — 대화 1개(목록 한 줄과 같은 모양) · 대화 삭제(메시지도 함께)"""
+
+    @extend_schema(responses={200: ChatSessionItemSerializer, 404: ErrorSerializer}, tags=['chat'])
+    def get(self, request, session_id):
+        """대화로 기록하기(OVENOTE-165): 기록 화면이 저장한 요약·주제를 다시 읽을 때"""
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        return Response(ChatSessionItemSerializer(session).data)
 
     @extend_schema(responses={204: None, 404: ErrorSerializer}, tags=['chat'])
     def delete(self, request, session_id):
@@ -276,3 +293,63 @@ def _reply_events(session, content, lock, asked_at):
         yield sse('done', {})
     finally:
         cache.delete(lock)
+
+
+class ChatRecordDraftView(APIView):
+    """POST /api/v1/chat/sessions/{sessionId}/record-draft/ — 대화 → 다음 기록에 바꿔 볼 값 제안 (OVENOTE-164)
+
+    기준 버전 = pageId 페이지의 최근 버전(내 페이지만). pageId를 빼면 대화가 보던 버전.
+    제안은 저장하지 않는다. 화면이 보여 주고, 사용자가 눌러야 입력칸에 들어간다.
+    """
+
+    throttle_classes = [AnalysisThrottle]
+
+    @extend_schema(
+        request=ChatDraftRequestSerializer,
+        responses={200: ChatDraftSerializer, 400: ErrorSerializer, 403: ErrorSerializer, 404: ErrorSerializer,
+                   409: ErrorSerializer, 502: ErrorSerializer},
+        tags=['chat'],
+    )
+    def post(self, request, session_id):
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        serializer = ChatDraftRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        page_id = serializer.validated_data.get('pageId')
+        if page_id:
+            page = BakingPage.objects.filter(pk=page_id).first()
+            if page is None:
+                return Response(PAGE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+            if page.user_id != request.user.id:
+                return Response(NOT_PAGE_OWNER, status=status.HTTP_403_FORBIDDEN)
+            base = page.versions.order_by('-version_no').first()
+        else:
+            base = session.version if session.version and session.version.page.user_id == request.user.id else None
+
+        messages = list(session.messages.order_by('created_at', 'id'))
+        if not messages:
+            return Response(DRAFT_EMPTY, status=status.HTTP_400_BAD_REQUEST)
+
+        stamp = f'{base.pk}-{base.updated_at.timestamp()}' if base else 'none'
+        key = f'chat-draft:{session.pk}:{messages[-1].pk}:{stamp}'
+        suggestions = cache.get(key)
+        if suggestions is None:
+            lock = f'chat-draft-lock:{session.pk}'
+            if not cache.add(lock, 1, LOCK_SECONDS):
+                return Response(DRAFT_IN_PROGRESS, status=status.HTTP_409_CONFLICT)
+            try:
+                suggestions = suggest_draft(session, messages, base)
+            except DraftFailed:
+                return Response(DRAFT_LLM_ERROR, status=status.HTTP_502_BAD_GATEWAY)
+            finally:
+                cache.delete(lock)
+            cache.set(key, suggestions, DRAFT_CACHE_SECONDS)
+
+        return Response(ChatDraftSerializer({
+            'sessionId': session.pk,
+            'baseVersionId': base.pk if base else None,
+            'baseVersionNo': base.version_no if base else None,
+            'suggestions': suggestions,
+        }).data)
