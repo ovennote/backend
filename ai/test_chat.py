@@ -330,6 +330,21 @@ class ContextTests(ChatTestBase):
         self.assertNotIn('[지금 보고 있는 기록]', context)
         self.assertNotIn('[지금 굽는 중]', context)
 
+    def test_glossary_and_saved_analysis(self):
+        """용어집은 항상, 저장된 AI 분석(원인·개선·참고자료 핵심 한 줄)은 그 버전을 보고 있을 때 넣는다."""
+        from .models import AIAnalysis
+        AIAnalysis.objects.create(
+            version=self.version, cause='버터가 너무 녹았어요', improvements=['냉장 휴지 0분 → 30분'],
+            sources=['[초코칩 쿠키] 증상: 퍼짐 - 많이 퍼짐\n주요 원인: 버터가 녹음; 설탕 과다'], content_hash='x',
+        )
+        session = ChatSession.objects.create(user=self.user, version=self.version)
+        messages = build_messages(session, '망카롱이 뭐야?')
+        self.assertIn('망카롱: 모양이나 식감이 실패한 마카롱', messages[0]['content'])
+        context = messages[1]['content']
+        self.assertIn('[이 기록의 AI 분석]', context)
+        self.assertIn('개선: 냉장 휴지 0분 → 30분', context)
+        self.assertIn('참고자료: [초코칩 쿠키] 퍼짐 · 원인: 버터가 녹음', context)
+
     def test_never_includes_others_version(self):
         # API로는 만들 수 없지만, 혹시 남의 버전이 붙어 있어도 넣지 않는다
         session = ChatSession.objects.create(user=self.user, version=self.other_public)
@@ -398,7 +413,7 @@ class ToolCallTests(ChatTestBase):
         self.assertEqual((sent[-1]['role'], sent[-1]['tool_call_id']), ('tool', 'call_1'))
         meta = dict(events)['meta']
         self.assertEqual(meta['usedTools'], ['search_baking_knowledge'])
-        self.assertEqual(meta['sources'], [{'id': 'seed::1::1', 'title': '[마카롱] 피에 없음'}])  # 중복 없이
+        self.assertEqual(meta['sources'], [{'id': 'seed::1::1', 'title': '[마카롱] 피에 없음', 'snippet': '건조 부족'}])  # 중복 없이
         reply = ChatMessage.objects.get(role='assistant')
         self.assertEqual((reply.used_tools, reply.sources), (meta['usedTools'], meta['sources']))
         self.assertEqual(list(LlmUsage.objects.values_list('feature', flat=True)), ['chat', 'chat'])  # 호출마다 1줄

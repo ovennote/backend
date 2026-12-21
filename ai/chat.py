@@ -14,7 +14,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .models import ChatMessage
-from .services.prompts import CHAT_TOOLS_RULE
+from .services.prompts import BAKING_GLOSSARY, CHAT_TOOLS_RULE
 
 logger = logging.getLogger(__name__)
 
@@ -56,14 +56,18 @@ class ChatTrace:
     def __init__(self):
         self.used_tools = []
         self.sources = []
+        self.focus = ''  # 사용자 질문. 출처 칩의 '핵심 한 줄'을 고를 때 쓴다
 
     def add(self, name, result):
+        from .serializers import _source_snippet
+
         if name not in self.used_tools:
             self.used_tools.append(name)
         for doc in result.get('documents') or []:
-            source = {'id': doc['id'], 'title': doc['title']}
-            if source not in self.sources:
-                self.sources.append(source)
+            if any(s['id'] == doc['id'] for s in self.sources):
+                continue
+            self.sources.append({'id': doc['id'], 'title': doc['title'],
+                                 'snippet': _source_snippet(doc.get('text', ''), self.focus)})
 
 
 class ChatFailed(Exception):
@@ -121,8 +125,29 @@ def build_context(session) -> str:
         parts.append(
             f'[지금 보고 있는 기록]\n{version.page.title} ver.{version.version_no}\n{build_version_info(version)}'
         )
+        analysis = analysis_lines(version)
+        if analysis:
+            parts.append(analysis)
         parts.append(BAKING_NOW_RULE)
     return '\n\n'.join(parts)
+
+
+ANALYSIS_SOURCE_COUNT = 2  # 분석 참고자료 중 챗봇에 같이 넣을 수. 많으면 토큰만 먹는다
+
+
+def analysis_lines(version) -> str:
+    """이 버전의 저장된 AI 분석 + 분석이 본 참고자료 핵심 한 줄 (챗봇도 분석과 같은 RAG 자료를 보게, GMS 안 씀)."""
+    from .serializers import _source_items
+
+    analysis = getattr(version, 'analysis', None)  # 분석 전이면 None
+    if analysis is None:
+        return ''
+    lines = ['[이 기록의 AI 분석]', f'원인: {analysis.cause}']
+    lines += [f'개선: {i}' for i in analysis.improvements or []]
+    focus = ' '.join([analysis.cause, *[str(i) for i in analysis.improvements or []]])
+    for item in _source_items(analysis.sources or [], focus)[:ANALYSIS_SOURCE_COUNT]:
+        lines.append(f'참고자료: {item["title"]} · {item["snippet"]}')
+    return '\n'.join(lines)
 
 
 def recent_history(session) -> list[dict]:
@@ -133,7 +158,7 @@ def recent_history(session) -> list[dict]:
 
 def build_messages(session, content: str) -> list[dict]:
     return [
-        {'role': 'system', 'content': f'{CHAT_SYSTEM}\n\n{CHAT_TOOLS_RULE}'},
+        {'role': 'system', 'content': f'{CHAT_SYSTEM}\n\n{CHAT_TOOLS_RULE}\n\n{BAKING_GLOSSARY}'},
         {'role': 'system', 'content': build_context(session)},
         *recent_history(session),
         {'role': 'user', 'content': content},
@@ -164,6 +189,7 @@ def _gms_stream(session, content, trace):
     from .services.llm import LLMError, chat_stream
 
     messages = build_messages(session, content)
+    trace.focus = content
     try:
         for round_no in range(MAX_TOOL_ROUNDS + 1):
             calls = []
