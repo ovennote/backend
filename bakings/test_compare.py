@@ -59,7 +59,7 @@ class PageCompareTests(TestCase):
         first = res.data['versions'][0]
         self.assertEqual(first['bake'], {'ovenTemp': 170, 'bakeMinutes': 12, 'restMinutes': 20, 'restType': None})
         self.assertEqual(first['symptoms'], [{'symptomId': self.spread.pk, 'name': '너무 퍼짐'}])
-        self.assertIsNone(first['thumbnailUrl'])
+        self.assertIn('/static/menus/', first['thumbnailUrl'])  # 사진 없음 → 메뉴 기본 이미지
         # 별점 추이는 볼 수 있는 모든 버전 (남에게는 비공개 ver.3이 안 보임)
         self.assertEqual(res.data['ratings'], [
             {'versionId': self.v1.pk, 'versionNo': 1, 'rating': 2},

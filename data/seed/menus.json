@@ -657,7 +657,8 @@
   "name": "타르트",
   "category": "제과",
   "aliases": [
-   "타르트지"
+   "타르트지",
+   "에그타르트"
   ],
   "imageUrl": null,
   "symptoms": [
@@ -933,7 +934,13 @@
   "menuId": 16,
   "name": "식빵",
   "category": "제빵",
-  "aliases": [],
+  "aliases": [
+   "우유식빵",
+   "풀먼식빵",
+   "밤식빵",
+   "옥수수식빵",
+   "쌀식빵"
+  ],
   "imageUrl": null,
   "symptoms": [
    {

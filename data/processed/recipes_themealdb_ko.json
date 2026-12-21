@@ -517,7 +517,7 @@
  },
  {
   "title": "Apple Pie",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -1965,7 +1965,7 @@
  },
  {
   "title": "브라질 당근 케이크",
-  "menu": "기타",
+  "menu": "당근케이크",
   "is_baked": true,
   "ingredients": [
    {
@@ -2654,7 +2654,7 @@
  },
  {
   "title": "당근 케이크",
-  "menu": "기타",
+  "menu": "당근케이크",
   "is_baked": true,
   "ingredients": [
    {
@@ -2870,7 +2870,7 @@
  },
  {
   "title": "첼시 번",
-  "menu": "기타",
+  "menu": "시나몬롤",
   "is_baked": true,
   "ingredients": [
    {
@@ -3047,7 +3047,7 @@
  },
  {
   "title": "초코칩 피칸 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -3631,7 +3631,7 @@
  },
  {
   "title": "초콜릿 가토",
-  "menu": "기타",
+  "menu": "초코케이크",
   "is_baked": true,
   "ingredients": [
    {
@@ -4258,7 +4258,7 @@
  },
  {
   "title": "시나몬 번",
-  "menu": "기타",
+  "menu": "시나몬롤",
   "is_baked": true,
   "ingredients": [
    {
@@ -5111,7 +5111,7 @@
  },
  {
   "title": "돌체 드 레체 치즈케이크와 마리아 쿠키 크러스트",
-  "menu": "기타",
+  "menu": "치즈케이크",
   "is_baked": true,
   "ingredients": [
    {
@@ -5299,7 +5299,7 @@
  },
  {
   "title": "네덜란드식 사과 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -6069,7 +6069,7 @@
  },
  {
   "title": "플란",
-  "menu": "기타",
+  "menu": "커스터드푸딩",
   "is_baked": true,
   "ingredients": [
    {
@@ -6672,7 +6672,7 @@
  },
  {
   "title": "허니 요거트 치즈케이크",
-  "menu": "기타",
+  "menu": "치즈케이크",
   "is_baked": true,
   "ingredients": [
    {
@@ -7506,7 +7506,7 @@
  },
  {
   "title": "쿠라비에 버터 쿠키",
-  "menu": "기타",
+  "menu": "버터쿠키",
   "is_baked": true,
   "ingredients": [
    {
@@ -7922,7 +7922,7 @@
  },
  {
   "title": "Leche Asada",
-  "menu": "기타",
+  "menu": "커스터드푸딩",
   "is_baked": true,
   "ingredients": [
    {
@@ -8301,7 +8301,7 @@
  },
  {
   "title": "Mince Pies",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -10389,7 +10389,7 @@
  },
  {
   "title": "쿼크와 루바브 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -10798,7 +10798,7 @@
  },
  {
   "title": "사스카툰 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -11511,7 +11511,7 @@
  },
  {
   "title": "딸기 루바브 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -11739,7 +11739,7 @@
  },
  {
   "title": "설탕 파이",
-  "menu": "기타",
+  "menu": "파이",
   "is_baked": true,
   "ingredients": [
    {
@@ -12826,7 +12826,7 @@
  },
  {
   "title": "화이트 초콜릿 크렘 브륄레",
-  "menu": "기타",
+  "menu": "커스터드푸딩",
   "is_baked": true,
   "ingredients": [
    {

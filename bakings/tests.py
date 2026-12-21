@@ -19,7 +19,7 @@ class LoadMenusCommandTests(TestCase):
         load()
         # 팀 시드 22개 + 분류표의 새 메뉴 19개 (OVENOTE-172). 증상 태그는 팀 시드에만
         self.assertEqual(Menu.objects.count(), 41)
-        self.assertEqual(SymptomTag.objects.count(), 86)
+        self.assertEqual(SymptomTag.objects.count(), 166)
 
         macaron = Menu.objects.get(pk=1)
         self.assertEqual(macaron.name, '마카롱')
@@ -36,7 +36,7 @@ class LoadMenusCommandTests(TestCase):
         load()
         load()
         self.assertEqual(Menu.objects.count(), 41)
-        self.assertEqual(SymptomTag.objects.count(), 86)
+        self.assertEqual(SymptomTag.objects.count(), 166)
 
     def test_updates_changed_seed(self):
         load()
@@ -67,7 +67,9 @@ class LoadMenusCommandTests(TestCase):
         macaron = Menu.objects.get(name='마카롱')
         self.assertEqual((macaron.category, macaron.group), ('제과', '쿠키·구움과자'))
         butter = Menu.objects.get(name='버터쿠키')
-        self.assertEqual((butter.pk, butter.group, butter.symptoms.count()), (23, '쿠키·구움과자', 0))
+        self.assertEqual((butter.pk, butter.group, butter.symptoms.count()), (23, '쿠키·구움과자', 4))
+        # 새 메뉴도 증상 태그가 있어야 글을 저장할 수 있다
+        self.assertFalse(Menu.objects.filter(symptoms__isnull=True).exists())
         self.assertEqual(Menu.objects.get(name='도넛').aliases, ['도너츠', '도나쓰'])
         # 목록 순서 = 분류표 순서
         names = list(Menu.objects.values_list('name', flat=True))
@@ -149,7 +151,7 @@ class MenuListApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual([m['name'] for m in res.data], ['마카롱', '식빵'])
         self.assertEqual(set(res.data[0]), {'menuId', 'name', 'category', 'group', 'imageUrl'})
-        self.assertEqual(res.data[1]['imageUrl'], '')
+        self.assertIn('/static/menus/', res.data[1]['imageUrl'])  # 지정 이미지 없음 → 메뉴 기본 이미지
 
 
 class PageApiTests(TestCase):
@@ -180,7 +182,7 @@ class PageApiTests(TestCase):
         self.assertEqual(res.data['pageId'], page.pk)
         self.assertEqual(res.data['menu'], {'menuId': self.menu.pk, 'name': '마카롱'})
         self.assertEqual(res.data['author']['nickname'], '도연')
-        self.assertEqual(res.data['coverImageUrl'], '')
+        self.assertIn('/static/menus/', res.data['coverImageUrl'])  # 커버 없음 → 메뉴 기본 이미지
         self.assertEqual(res.data['versions'], [])
         self.assertIsNone(res.data['forkedFrom'])
         self.assertIsNone(res.data['comparison'])
@@ -948,3 +950,40 @@ class PageBaseRecipeTests(TestCase):
         self.assertIsNone(page.base_recipe)
         res = self.client.get(reverse('bakings:page-detail', args=[page.pk]))
         self.assertIsNone(res.data['baseRecipe'])
+
+
+# ---- 메뉴 기본 이미지 ----
+
+from django.test import override_settings  # noqa: E402
+
+from .menu_images import _static_path, menu_image_url, photo_or_menu_image  # noqa: E402
+
+# 앱 안의 실제 이미지(bakings/static/menus)는 빼고 임시 폴더만 보게 한다
+FS_ONLY = ['django.contrib.staticfiles.finders.FileSystemFinder']
+
+
+class MenuDefaultImageTests(TestCase):
+    def setUp(self):
+        _static_path.cache_clear()
+        self.addCleanup(_static_path.cache_clear)
+
+    def test_every_seed_menu_has_image(self):
+        load()
+        for menu in Menu.objects.all():
+            self.assertTrue(menu_image_url(menu).endswith(f'menus/{menu.pk}.jpg'), menu.name)
+
+    def test_no_image_files_keeps_empty(self):
+        with tempfile.TemporaryDirectory() as d, override_settings(STATICFILES_DIRS=[d], STATICFILES_FINDERS=FS_ONLY):
+            menu = Menu(pk=7, name='x', category='제과')
+            self.assertEqual(menu_image_url(menu), '')
+            self.assertIsNone(photo_or_menu_image(None, menu))
+
+    def test_menu_image_by_id(self):
+        with tempfile.TemporaryDirectory() as d, override_settings(STATICFILES_DIRS=[d], STATICFILES_FINDERS=FS_ONLY):
+            (Path(d) / 'menus').mkdir()
+            (Path(d) / 'menus' / '7.jpg').write_bytes(b'jpg')
+            menu = Menu(pk=7, name='a', category='제과')
+            self.assertTrue(menu_image_url(menu).endswith('menus/7.jpg'))
+            self.assertEqual(menu_image_url(Menu(pk=8, name='b', category='제과')), '')
+            self.assertEqual(photo_or_menu_image('http://x/p.jpg', menu), 'http://x/p.jpg')
+            self.assertEqual(menu_image_url(Menu(pk=9, name='c', category='제과', image_url='http://x/m.png')), 'http://x/m.png')

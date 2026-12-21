@@ -10,6 +10,7 @@ from config.uploads import clean_image
 from recipes.models import Recipe
 
 from .compare import MAX_COMPARE, MIN_COMPARE
+from .menu_images import menu_image_url, photo_or_menu_image
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
 
 
@@ -17,12 +18,16 @@ class MenuSerializer(serializers.ModelSerializer):
     """GET /menus/ 항목"""
 
     menuId = serializers.IntegerField(source='id')
-    imageUrl = serializers.CharField(source='image_url')
+    imageUrl = serializers.SerializerMethodField()
 
     class Meta:
         model = Menu
         # group: 중분류 (OVENOTE-172). 목록은 분류표 순서(대분류 → 중분류 → 메뉴)
         fields = ['menuId', 'name', 'category', 'group', 'imageUrl']
+
+    def get_imageUrl(self, obj) -> str:
+        # 지정 이미지가 없으면 메뉴 기본 이미지 (bakings/static/menus/<메뉴ID>.jpg)
+        return menu_image_url(obj, self.context.get('request'))
 
 
 class SymptomSerializer(serializers.ModelSerializer):
@@ -113,7 +118,8 @@ class VersionSummarySerializer(serializers.ModelSerializer):
 
     def get_thumbnailUrl(self, obj) -> str | None:
         photos = list(obj.photos.all())  # prefetch 순서(order) 그대로
-        return _photo_url(photos[0], self.context.get('request')) if photos else None
+        request = self.context.get('request')
+        return photo_or_menu_image(_photo_url(photos[0], request) if photos else None, obj.page.menu, request)
 
 
 class PageSummarySerializer(serializers.ModelSerializer):
@@ -121,7 +127,7 @@ class PageSummarySerializer(serializers.ModelSerializer):
 
     pageId = serializers.IntegerField(source='id')
     menu = MenuBriefSerializer()
-    coverImageUrl = serializers.CharField(source='cover_image_url')
+    coverImageUrl = serializers.SerializerMethodField()
     versionCount = serializers.SerializerMethodField()
     overcomeBadge = serializers.SerializerMethodField()
     createdAt = serializers.DateTimeField(source='created_at')
@@ -133,6 +139,10 @@ class PageSummarySerializer(serializers.ModelSerializer):
                   'versionCount', 'overcomeBadge', 'createdAt', 'updatedAt']
 
     # 목록은 뷰에서 annotate한 값(version_count·overcome)을 쓰고, 없으면 보이는 버전으로 계산한다
+    def get_coverImageUrl(self, obj) -> str:
+        # 커버를 안 정했으면 메뉴 기본 이미지
+        return photo_or_menu_image(obj.cover_image_url, obj.menu, self.context.get('request'))
+
     def get_versionCount(self, obj) -> int:
         if hasattr(obj, 'version_count'):
             return obj.version_count
@@ -573,7 +583,8 @@ class CompareVersionSerializer(serializers.ModelSerializer):
 
     def get_thumbnailUrl(self, obj) -> str | None:
         photos = list(obj.photos.all())
-        return _photo_url(photos[0], self.context.get('request')) if photos else None
+        request = self.context.get('request')
+        return photo_or_menu_image(_photo_url(photos[0], request) if photos else None, obj.page.menu, request)
 
     @extend_schema_field(BakeSerializer)
     def get_bake(self, obj):
