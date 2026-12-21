@@ -1,7 +1,8 @@
 """대시보드 응답 형식 (스키마 문서용). 값은 views에서 dict로 만든다."""
 from rest_framework import serializers
 
-from bakings.serializers import MenuBriefSerializer
+from accounts.serializers import UserSummarySerializer
+from bakings.serializers import IngredientChangesSerializer, MenuBriefSerializer
 from community.serializers import RecipeChangeSerializer
 
 
@@ -25,29 +26,14 @@ class DashboardPageSerializer(serializers.Serializer):
     versionCount = serializers.IntegerField()
     overcome = serializers.BooleanField()
     lastBakedAt = serializers.DateTimeField(help_text='마지막 버전 작성 시각, 버전이 없으면 페이지 생성 시각')
+    latestVersionId = serializers.IntegerField(allow_null=True, help_text='가장 최근 버전 (OVENOTE-168). 버전이 없으면 null')
+    latestRating = serializers.IntegerField(allow_null=True, help_text='가장 최근 버전의 별점. 없으면 null')
 
 
 class RatingPointSerializer(serializers.Serializer):
     versionId = serializers.IntegerField()
     versionNo = serializers.IntegerField()
     rating = serializers.IntegerField(allow_null=True)
-
-
-class IngredientValueSerializer(serializers.Serializer):
-    amount = serializers.FloatField(allow_null=True)
-    unit = serializers.CharField(allow_blank=True)
-    delta = serializers.FloatField(allow_null=True, help_text='바로 앞 버전 대비 증감 (단위가 같을 때만)')
-
-
-class IngredientRowSerializer(serializers.Serializer):
-    name = serializers.CharField()
-    values = IngredientValueSerializer(many=True, allow_null=True,
-                                       help_text='versionNos와 같은 순서. 그 버전에 없는 재료는 null')
-
-
-class IngredientChangesSerializer(serializers.Serializer):
-    versionNos = serializers.ListField(child=serializers.IntegerField())
-    rows = IngredientRowSerializer(many=True)
 
 
 class DashboardFocusSerializer(serializers.Serializer):
@@ -86,10 +72,72 @@ class DashboardSavedChatSerializer(serializers.Serializer):
     savedAt = serializers.DateTimeField()
 
 
+class MonthActivitySerializer(serializers.Serializer):
+    month = serializers.CharField(help_text='YYYY-MM (KST)')
+    versionCount = serializers.IntegerField()
+    averageRating = serializers.FloatField(allow_null=True, help_text='그 달 버전 별점 평균(소수 첫째 자리). 별점이 없으면 null')
+
+
+class SymptomCountSerializer(serializers.Serializer):
+    symptomId = serializers.IntegerField()
+    name = serializers.CharField()
+    menuName = serializers.CharField()
+    count = serializers.IntegerField(help_text='그 증상을 고른 내 버전 수')
+    resolved = serializers.BooleanField(help_text='나온 페이지마다 가장 최근 버전에는 더 이상 없으면 true')
+
+
+class ChangeCountSerializer(serializers.Serializer):
+    field = serializers.ChoiceField(choices=['ovenTemp', 'bakeMinutes', 'restMinutes', 'ingredient'])
+    label = serializers.CharField()
+    count = serializers.IntegerField(help_text='이 조건을 바꾼 버전 쌍 수')
+
+
+class ChangeSummarySerializer(serializers.Serializer):
+    comparedCount = serializers.IntegerField(help_text='같은 페이지 안 이웃한 버전 쌍 수')
+    items = ChangeCountSerializer(many=True)
+
+
+class ReactionsSerializer(serializers.Serializer):
+    publicVersionCount = serializers.IntegerField()
+    likesReceived = serializers.IntegerField(help_text='내 버전이 받은 좋아요 (내가 누른 것 제외)')
+    commentsReceived = serializers.IntegerField(help_text='내 버전에 달린 남의 댓글')
+    bookmarksReceived = serializers.IntegerField(help_text='내 페이지를 레시피북에 담은 수')
+    followerCount = serializers.IntegerField()
+    followingCount = serializers.IntegerField()
+
+
+class DashboardRecipeBookItemSerializer(serializers.Serializer):
+    pageId = serializers.IntegerField()
+    title = serializers.CharField()
+    menu = MenuBriefSerializer()
+    author = UserSummarySerializer()
+
+
+class RecipeBookSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text='레시피북에 담은 페이지 수 (지금 볼 수 있는 것만)')
+    recent = DashboardRecipeBookItemSerializer(many=True, help_text='최근 담은 3개')
+
+
+class DashboardOverviewSerializer(serializers.Serializer):
+    """사용자 전체 현황 (OVENOTE-168)"""
+
+    inProgressCount = serializers.IntegerField(help_text='진행 중 페이지 수')
+    doneCount = serializers.IntegerField(help_text='완료 페이지 수')
+    averageRating = serializers.FloatField(allow_null=True, help_text='내 모든 버전 별점 평균. 없으면 null')
+    ratedCount = serializers.IntegerField(help_text='별점을 준 버전 수')
+    analyzedVersionCount = serializers.IntegerField(help_text='AI 분석을 받은 버전 수')
+    activity = MonthActivitySerializer(many=True, help_text='이번 달 포함 최근 6개월, 오래된 달부터')
+    symptoms = SymptomCountSerializer(many=True, help_text='자주 만난 증상 5개')
+    changes = ChangeSummarySerializer(help_text='내가 자주 바꾼 조건')
+    reactions = ReactionsSerializer()
+    recipeBook = RecipeBookSummarySerializer()
+
+
 class DashboardSerializer(serializers.Serializer):
     stats = DashboardStatsSerializer()
     pages = DashboardPageSerializer(many=True)
     focus = DashboardFocusSerializer(allow_null=True, help_text='그래프·배합표를 보여 줄 페이지. 페이지가 없으면 null')
+    overview = DashboardOverviewSerializer()
     recentVersion = DashboardRecentVersionSerializer(allow_null=True, help_text='가장 최근에 쓴 내 버전. 없으면 null')
     savedChats = DashboardSavedChatSerializer(many=True, help_text='최근 저장한 대화 3개 (OVENOTE-161)')
     savedChatCount = serializers.IntegerField(help_text='저장한 대화 전체 수')

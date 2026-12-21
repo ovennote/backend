@@ -15,7 +15,13 @@ from rest_framework.test import APIClient
 from ai.models import AIAnalysis
 from bakings.models import BakingPage, Menu, Version, VersionPhoto
 
-from .aggregates import ingredient_changes, month_starts
+from accounts.models import Follow
+from bakings.models import SymptomTag, VersionSymptom
+from community.models import Bookmark, Comment, Like
+
+from .aggregates import (
+    change_counts, ingredient_changes, month_starts, monthly_activity, recent_months, symptom_summary,
+)
 
 User = get_user_model()
 KST = ZoneInfo('Asia/Seoul')
@@ -210,9 +216,10 @@ class DashboardApiTests(DashboardFixture, TestCase):
         for i in range(5):
             p = self.page(title=f'p{i}')
             self.version(p, 1, rating=5)
-        # 페이지(집계 포함) · 이번 달 · 지난달 · focus 버전 · 최근 버전 · 그 앞 버전 · 최근 버전 사진
+        # 페이지(집계 포함) · 내 버전 전부 · 그 증상 · AI 분석 수 · 좋아요 · 댓글 · 담긴 수 · 팔로워 · 팔로잉
+        # · 레시피북 최근 3개 (OVENOTE-168) · focus 버전 · 최근 버전 · 그 앞 버전 · 최근 버전 사진
         # · 저장한 대화 3개 · 저장한 대화 수 (OVENOTE-161)
-        with self.assertNumQueries(9):
+        with self.assertNumQueries(16):
             self.client.get(URL)
 
 
@@ -268,3 +275,117 @@ class RecentVersionTests(DashboardFixture, TestCase):
         recent = self.client.get(URL).data['recentVersion']
         self.assertEqual(recent['thumbnailUrl'], f'http://testserver{first.image.url}')
         self.assertTrue(recent['hasAnalysis'])
+
+
+class OverviewAggregateTests(SimpleTestCase):
+    """전체 현황 집계 (OVENOTE-168)"""
+
+    def test_recent_months_cross_year(self):
+        self.assertEqual(
+            recent_months(datetime(2026, 2, 10, tzinfo=KST), 4),
+            [(2025, 11), (2025, 12), (2026, 1), (2026, 2)],
+        )
+
+    def test_monthly_activity_counts_and_average(self):
+        now = datetime(2026, 12, 21, tzinfo=KST)
+        records = [
+            (datetime(2026, 12, 1, tzinfo=KST), 5),
+            (datetime(2026, 12, 20, tzinfo=KST), 4),
+            (datetime(2026, 11, 3, tzinfo=KST), None),
+            (datetime(2026, 5, 31, tzinfo=KST), 1),  # 6개월 밖
+        ]
+        rows = monthly_activity(records, now, 3)
+        self.assertEqual(rows, [
+            {'month': '2026-10', 'versionCount': 0, 'averageRating': None},
+            {'month': '2026-11', 'versionCount': 1, 'averageRating': None},
+            {'month': '2026-12', 'versionCount': 2, 'averageRating': 4.5},
+        ])
+
+    def test_change_counts_group_once_per_pair(self):
+        ingredient = {'field': 'ingredient'}
+        result = change_counts([
+            [{'field': 'ovenTemp'}, ingredient, ingredient],
+            [ingredient],
+            [{'field': 'bakeMinutes'}],
+            [],
+        ])
+        self.assertEqual(result['comparedCount'], 4)
+        self.assertEqual([(i['field'], i['label'], i['count']) for i in result['items']], [
+            ('ingredient', '재료 양', 2), ('ovenTemp', '온도', 1), ('bakeMinutes', '굽기 시간', 1),
+        ])
+
+    def test_symptom_summary_count_and_resolved(self):
+        spread, hollow, crack = (1, '퍼짐', '쿠키'), (2, '속 빔', '마카롱'), (3, '갈라짐', '마카롱')
+        result = symptom_summary({
+            10: [[spread], [spread], []],         # 마지막 버전에서 사라짐 → 극복
+            20: [[hollow, crack], [hollow]],      # 속 빔은 아직 남음
+            30: [[crack]],                        # 갈라짐은 다른 페이지 마지막 버전에 남음
+        })
+        self.assertEqual(result, [
+            {'symptomId': 3, 'name': '갈라짐', 'menuName': '마카롱', 'count': 2, 'resolved': False},
+            {'symptomId': 2, 'name': '속 빔', 'menuName': '마카롱', 'count': 2, 'resolved': False},
+            {'symptomId': 1, 'name': '퍼짐', 'menuName': '쿠키', 'count': 2, 'resolved': True},
+        ])
+        self.assertEqual(len(symptom_summary({1: [[(i, f's{i}', 'm') for i in range(8)]]}, 5)), 5)
+
+
+class OverviewApiTests(DashboardFixture, TestCase):
+    """GET /dashboard/ overview (OVENOTE-168)"""
+
+    def test_empty_overview(self):
+        overview = self.client.get(URL).data['overview']
+        self.assertEqual(overview['inProgressCount'], 0)
+        self.assertIsNone(overview['averageRating'])
+        self.assertEqual(len(overview['activity']), 6)
+        self.assertEqual(overview['symptoms'], [])
+        self.assertEqual(overview['changes'], {'comparedCount': 0, 'items': []})
+        self.assertEqual(overview['recipeBook'], {'count': 0, 'recent': []})
+        self.assertEqual(set(overview['reactions'].values()), {0})
+
+    def test_overview_aggregates_only_my_data(self):
+        spread = SymptomTag.objects.create(menu=self.cookie, name='퍼짐', description='-')
+        cookie = self.page()
+        done = self.page(menu=self.macaron, title='마카롱', status='done')
+        v1 = self.version(cookie, 1, rating=2, ingredients=[g('버터', 100)])
+        v2 = self.version(cookie, 2, rating=4, ingredients=[g('버터', 90)], is_public=False)
+        Version.objects.filter(pk=v2.pk).update(oven_temp=170)
+        self.version(done, 1, rating=5)
+        VersionSymptom.objects.create(version=v1, tag=spread)
+        theirs = self.page(user=self.other, title='남의 쿠키')
+        their_v = self.version(theirs, 1, rating=1)
+        VersionSymptom.objects.create(version=their_v, tag=spread)
+        AIAnalysis.objects.create(version=v1, cause='원인', content_hash='x')
+
+        Like.objects.create(user=self.other, version=v1)
+        Like.objects.create(user=self.user, version=v1)  # 내가 누른 건 빼고 센다
+        Comment.objects.create(user=self.other, version=v1, content='좋아요')
+        Bookmark.objects.create(user=self.other, page=cookie)
+        Bookmark.objects.create(user=self.user, page=theirs)
+        Follow.objects.create(follower=self.other, following=self.user)
+
+        res = self.client.get(URL)
+        overview = res.data['overview']
+        self.assertEqual((overview['inProgressCount'], overview['doneCount']), (1, 1))
+        self.assertEqual((overview['averageRating'], overview['ratedCount']), (3.7, 3))
+        self.assertEqual(overview['analyzedVersionCount'], 1)
+        self.assertEqual(overview['activity'][-1]['versionCount'], 3)
+        self.assertEqual(overview['symptoms'], [
+            {'symptomId': spread.pk, 'name': '퍼짐', 'menuName': '초코칩 쿠키', 'count': 1, 'resolved': True},
+        ])
+        self.assertEqual(overview['changes']['comparedCount'], 1)
+        self.assertEqual([i['field'] for i in overview['changes']['items']], ['ovenTemp', 'ingredient'])
+        self.assertEqual(overview['reactions'], {
+            'publicVersionCount': 2, 'likesReceived': 1, 'commentsReceived': 1, 'bookmarksReceived': 1,
+            'followerCount': 1, 'followingCount': 0,
+        })
+        self.assertEqual(overview['recipeBook']['count'], 1)
+        self.assertEqual(overview['recipeBook']['recent'][0]['title'], '남의 쿠키')
+        self.assertEqual(overview['recipeBook']['recent'][0]['author']['nickname'], '유정')
+        rows = {p['title']: p for p in res.data['pages']}
+        self.assertEqual((rows['쿠키 연구']['latestVersionId'], rows['쿠키 연구']['latestRating']), (v2.pk, 4))
+
+    def test_recipe_book_hides_pages_that_became_private(self):
+        theirs = self.page(user=self.other, title='숨은 페이지')
+        self.version(theirs, 1, is_public=False)
+        Bookmark.objects.create(user=self.user, page=theirs)
+        self.assertEqual(self.client.get(URL).data['overview']['recipeBook'], {'count': 0, 'recent': []})
