@@ -155,6 +155,34 @@ class ChatSavedSerializer(serializers.Serializer):
     savedAt = serializers.DateTimeField(source='saved_at')
 
 
+class ChatDraftRequestSerializer(serializers.Serializer):
+    """기록할 페이지. 빼면 대화가 보던 버전을 기준으로 삼는다"""
+
+    pageId = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+
+
+class ChatDraftSuggestionSerializer(serializers.Serializer):
+    """제안 1개. kind=bake면 field는 ovenTemp·bakeMinutes·restMinutes·restType, ingredient면 재료 이름"""
+
+    kind = serializers.ChoiceField(choices=['bake', 'ingredient'])
+    field = serializers.CharField()
+    label = serializers.CharField()
+    unit = serializers.CharField(allow_blank=True)
+    before = serializers.JSONField(allow_null=True, help_text='기준 버전의 값. 없으면 null(새 재료·첫 기록)')
+    beforeUnit = serializers.CharField(allow_blank=True)
+    after = serializers.JSONField(help_text='바꿀 값. 숫자(restType만 글자)')
+    reason = serializers.CharField(allow_blank=True)
+
+
+class ChatDraftSerializer(serializers.Serializer):
+    """POST /chat/sessions/{id}/record-draft/ 응답 (OVENOTE-164)"""
+
+    sessionId = serializers.IntegerField()
+    baseVersionId = serializers.IntegerField(allow_null=True)
+    baseVersionNo = serializers.IntegerField(allow_null=True)
+    suggestions = ChatDraftSuggestionSerializer(many=True)
+
+
 class ChatMessageSerializer(serializers.Serializer):
     messageId = serializers.IntegerField(source='id')
     role = serializers.ChoiceField(choices=['user', 'assistant'])
