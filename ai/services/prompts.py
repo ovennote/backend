@@ -5,7 +5,7 @@
 만들어졌는지 AIAnalysis.prompt_version에 남겨서 나중에 비교할 수 있게 한다.
 """
 
-PROMPT_VERSION = "analysis-v8"  # v6.1 + 원인·제안 변수 맞추기(JSON 구조), 기상청=실외 기준, 용어집
+PROMPT_VERSION = "analysis-v8.1"  # v6.1 + 원인·제안 변수 맞추기(JSON 구조), 기상청=실외 기준, 용어집 / .1: 줄인 변수 이름 인정, 다 빠지면 자료의 개선 방법
 
 # 바꿀 수 있는 항목(변수) 목록. AI는 원인과 개선 방법에 이 이름 중 하나를 꼭 붙이고,
 # analysis.py의 check_cause_match가 "개선 방법이 원인과 같은 변수인가"를 코드로 한 번 더 확인한다.

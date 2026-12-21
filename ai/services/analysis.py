@@ -151,6 +151,33 @@ def guess_variables(text: str) -> set[str]:
     return {name for name, words in VARIABLE_KEYWORDS.items() if any(w in text for w in words)}
 
 
+def canonical_variable(name: str) -> str:
+    """AI가 줄여 쓴 변수 이름을 목록 이름으로. 예: "건조" → "건조·휴지·발효", "머랭" → "반죽·머랭 다루기".
+    실제 시험에서 AI가 "건조·휴지·발효" 대신 "건조"라고 써서 맞는 제안까지 빠진 적이 있다. 못 맞추면 ""."""
+    from .prompts import VARIABLES
+
+    name = (name or "").strip()
+    if not name or name in VARIABLES:
+        return name
+    for full in VARIABLES:
+        parts = [p.strip() for p in full.replace("·", " ").split()]
+        if name in parts or name in full:
+            return full
+    guessed = guess_variables(name)
+    return guessed.pop() if len(guessed) == 1 else ""
+
+
+def allowed_variables(cause: str, cause_variable: str) -> set[str]:
+    """원인이 고칠 변수(허용 변수). 비어 있으면 검사하지 않는다는 뜻."""
+    cause_variable = canonical_variable(cause_variable)
+    guessed = guess_variables(cause)
+    if cause_variable and cause_variable in guessed:
+        return {cause_variable}
+    if guessed:
+        return guessed
+    return {cause_variable} if cause_variable else set()
+
+
 def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tuple[list[dict], list[dict]]:
     """개선 방법이 1순위 원인을 직접 고치는 변수인지 코드로 확인한다 (v8 검문소).
 
@@ -163,21 +190,42 @@ def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tup
     다 빠지면 개선 0개(원인만). check_improvement_numbers와 같은 방침이다.
     돌려주는 것: (남길 항목, 뺀 항목)
     """
-    guessed = guess_variables(cause)
-    if cause_variable and cause_variable in guessed:
-        allowed = {cause_variable}
-    elif guessed:
-        allowed = guessed
-    elif cause_variable:
-        allowed = {cause_variable}
-    else:
+    allowed = allowed_variables(cause, cause_variable)
+    if not allowed:
         return list(items), []
 
     kept, dropped = [], []
     for item in items:
-        variables = {item["variable"]} if item["variable"] else guess_variables(item["change"])
+        variable = canonical_variable(item["variable"])
+        variables = {variable} if variable else guess_variables(item["change"])
         (kept if variables & allowed else dropped).append(item)
     return kept, dropped
+
+
+def fallback_improvement(cause: str, cause_variable: str, knowledge: list[str]) -> str | None:
+    """검문소에서 제안이 다 빠졌을 때, 참고자료의 "개선 방법:" 칸에서 원인 변수에 맞는 한 조각을 그대로 가져온다.
+
+    왜: 실제 시험에서 원인("건조가 부족했어요")과 맞는 제안("건조 30분 → 40분")이 참고자료에 숫자가 없어서 빠지고
+    원인만 남았다. 숫자를 지어내지 않으면서도 할 일을 보여 주려고, 자료에 적힌 개선 방법(예: "겉이 손에 묻지 않을
+    때까지 건조")을 쓴다. 자료 문장이라 근거 문제가 없다. 맞는 조각이 없으면 None(원인만).
+    """
+    allowed = allowed_variables(cause, cause_variable)
+    if not allowed:
+        return None
+    want = set(_plain(cause))
+    best, best_score = None, -1
+    for doc in knowledge:
+        for line in doc.split("\n"):
+            if not line.startswith("개선 방법:"):
+                continue
+            for piece in re.split(r";\s*", line[len("개선 방법:"):]):
+                piece = piece.strip()
+                if len(piece) < 4 or not (guess_variables(piece) & allowed):
+                    continue
+                score = len(set(_plain(piece)) & want)
+                if score > best_score:
+                    best, best_score = piece, score
+    return best
 
 
 def _plain(text: str) -> str:
@@ -288,6 +336,12 @@ def analyze_version(version) -> dict:
         result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
         dropped = [i["change"] for i in off_cause] + no_evidence
+        if dropped and not result["improvements"]:
+            # 검문소 3 (v8.1): 다 빠졌으면 참고자료의 개선 방법 중 원인 변수에 맞는 한 조각으로 채운다
+            fallback = fallback_improvement(result["cause"], result["cause_variable"], knowledge)
+            if fallback:
+                result["improvements"] = [fallback]
+                result["improvement_items"] = [{"variable": "", "change": fallback, "reason": "참고자료의 개선 방법"}]
     return {
         **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "photo_ids": [pk for pk, _ in photo_items],

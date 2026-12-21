@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v8')
+        self.assertEqual(result['prompt_version'], 'analysis-v8.1')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -457,6 +457,30 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         kept, dropped = check_cause_match('건조가 부족했어요', '굽기 온도', items)
         self.assertEqual([i['change'] for i in kept], ['건조 시간 30분 → 40분'])
         self.assertEqual([i['change'] for i in dropped], ['굽기 온도 150℃ → 155℃'])
+
+    def test_short_variable_name_is_accepted(self):
+        """실제 시험: AI가 '건조·휴지·발효' 대신 '건조'라고 써도 맞는 제안으로 본다."""
+        from ai.services.analysis import canonical_variable, check_cause_match
+        self.assertEqual(canonical_variable('건조'), '건조·휴지·발효')
+        self.assertEqual(canonical_variable('머랭'), '반죽·머랭 다루기')
+        self.assertEqual(canonical_variable('아무말'), '')
+        items = [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': ''}]
+        self.assertEqual(check_cause_match('건조가 부족했어요', '건조', items), (items, []))
+
+    def test_fallback_uses_reference_fix(self):
+        """실제 시험: 숫자 근거가 없어 맞는 제안까지 빠지면, 참고자료의 개선 방법 중 원인 변수에 맞는 조각을 쓴다."""
+        seed = '[마카롱] 증상: 피에 없음 - 주름 없음\n주요 원인: 건조 부족\n개선 방법: 머랭을 단단하게; 겉이 손에 묻지 않을 때까지 건조'
+        answer = {'type': 'result', 'cause': '건조가 부족했어요', 'cause_variable': '건조',
+                  'improvements': [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': '-'}]}
+        result, _, _ = self.run_analysis(answer, knowledge=(seed,))
+        self.assertEqual(result['improvements'], ['겉이 손에 묻지 않을 때까지 건조'])
+        self.assertEqual(result['dropped_improvements'], ['건조 시간 30분 → 40분'])
+
+    def test_no_fallback_when_nothing_fits(self):
+        answer = {'type': 'result', 'cause': '건조가 부족했어요',
+                  'improvements': [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': '-'}]}
+        result, _, _ = self.run_analysis(answer, knowledge=('개선 방법: 머랭을 단단하게',))
+        self.assertEqual(result['improvements'], [])
 
     def test_unknown_cause_is_not_checked(self):
         from ai.services.analysis import check_cause_match
