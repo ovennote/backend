@@ -4,6 +4,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import AIAnalysis, AIComparison
+from .paragraph import analysis_summary
 from .recommendations import hydrate_recommendations
 
 SOURCE_TITLE_LENGTH = 40
@@ -96,6 +97,7 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     analysisId = serializers.IntegerField(source='id')
     versionId = serializers.IntegerField(source='version_id')
     type = serializers.SerializerMethodField()
+    summary = serializers.SerializerMethodField()
     isGuess = serializers.BooleanField(source='is_guess')
     sources = serializers.SerializerMethodField()
     recommendations = serializers.SerializerMethodField()
@@ -106,12 +108,16 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     class Meta:
         model = AIAnalysis
         fields = [
-            'analysisId', 'versionId', 'type', 'cause', 'improvements', 'isGuess',
+            'analysisId', 'versionId', 'type', 'summary', 'cause', 'improvements', 'isGuess',
             'sources', 'recommendations', 'photos', 'model', 'promptVersion', 'createdAt',
         ]
 
     def get_type(self, obj) -> str:
         return 'result'
+
+    # 원인 + 다음 시도 제안을 이어 쓴 한 문단 (OVENOTE-170). 화면은 이것만 크게 보여 준다
+    def get_summary(self, obj) -> str:
+        return analysis_summary(obj.cause, obj.improvements, obj.is_guess)
 
     @extend_schema_field(AnalysisSourceSerializer(many=True))
     def get_sources(self, obj):
