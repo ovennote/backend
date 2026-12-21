@@ -70,6 +70,7 @@ python manage.py load_demo                                        # Docker 없�
 
 - 더미 계정 4개, 비밀번호는 모두 `ovenote1234!`: `main@demo.ovenote`(몽글베이커, 시연 주인공) · `butter@demo.ovenote`(버터한스푼) · `dawn@demo.ovenote`(새벽반죽) · `canele@demo.ovenote`(까눌레요정)
 - 몽글베이커의 마카롱 시리즈: ver1 피에 없음·윗면 갈라짐(별 1) → ver2 속 빔(별 3) → ver3 극복(별 5), AI 분석·비교 결과는 미리 써 둔 고정 문장
+- 서버(Docker)는 컨테이너가 뜰 때 `load_demo --if-missing`을 자동으로 실행해서, 시연 계정이 없을 때만 넣어요.
 - GMS를 부르지 않아요(크레딧 0). `@demo.ovenote` 계정만 지우고 다시 만들어서 진짜 회원 데이터는 그대로예요
 
 ## CI/CD (GitHub Actions → Lightsail)

@@ -10,6 +10,7 @@
 
 먼저 load_menus·load_recipes가 돼 있어야 한다(Docker는 컨테이너가 뜰 때 자동).
 여러 번 실행해도 안전하다: 시연 계정(@demo.ovenote 이메일)을 지우고 처음부터 다시 만든다.
+--if-missing: 시연 계정이 이미 있으면 아무것도 안 한다 (docker-entrypoint.sh가 서버 시작 때 이걸로 부른다).
 """
 from datetime import datetime, timedelta
 
@@ -233,8 +234,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument('--delete', action='store_true', help='시연 데이터만 지우고 끝낸다')
+        parser.add_argument('--if-missing', action='store_true',
+                            help='시연 계정이 이미 있으면 건너뛴다 (서버가 뜰 때마다 자동 실행용)')
 
-    def handle(self, *args, delete=False, **options):
+    def handle(self, *args, delete=False, if_missing=False, **options):
+        if if_missing and not delete and User.objects.filter(email__endswith=f'@{DEMO_DOMAIN}').exists():
+            self.stdout.write('시연 데이터가 이미 있어 건너뜀')
+            return
         # 버전 저장 신호가 '나도 같은 실패' 임베딩(GMS)을 부르지 않게 끈다
         with override_settings(SIMILAR_INDEX_ENABLED=False):
             with transaction.atomic():
