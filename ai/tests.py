@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.1')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -879,6 +879,22 @@ class AnalysisV9Tests(MacaronVersionMixin, TestCase):
         self.assertIn('[직전 버전과 달라진 점]', text)
         self.assertIn('ver1 → ver2', text)
         self.assertIn('오븐 설정 150→170℃ ← 크게 바뀜', text)
+
+    def test_big_rest_change_is_marked(self):
+        from ai.services.analysis import build_analysis_input
+        v2 = self.add_version(rest_minutes=60)
+        self.assertIn('건조 30분→건조 60분 ← 크게 바뀜', build_analysis_input(v2, []))
+
+    def test_previous_value_is_number_evidence(self):
+        """ver1 150℃ → ver2 170℃로 올려서 탔으면 "170℃ → 160℃"는 참고자료에 160이 없어도 남는다 (시험 B)."""
+        v2 = self.add_version(oven_temp=170)
+        answer = {'type': 'result', 'cause': '굽는 온도가 높아 바닥이 탔어요', 'cause_variable': '굽기 온도',
+                  'improvements': [{'variable': '굽기 온도', 'change': '굽기 온도 170℃ → 160℃', 'reason': '-'}]}
+        with patch('ai.services.rag.search_knowledge', return_value=['자료에 숫자 없음']), \
+                patch('ai.services.llm.chat_json', return_value=(answer, {'model': 'm', 'input_tokens': 1, 'output_tokens': 1})):
+            result = analyze_version(v2)
+        self.assertEqual(result['improvements'], ['굽기 온도 170℃ → 160℃'])
+        self.assertEqual(result['dropped_improvements'], [])
 
     def test_first_version_has_no_diff(self):
         from ai.services.analysis import build_analysis_input

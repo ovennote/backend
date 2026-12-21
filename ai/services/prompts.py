@@ -5,7 +5,7 @@
 만들어졌는지 AIAnalysis.prompt_version에 남겨서 나중에 비교할 수 있게 한다.
 """
 
-PROMPT_VERSION = "analysis-v9"  # v8.1 + 직전 버전 diff, 재료 확인, 사진 증상 먼저, 팬 위치 변수, 거의 성공이면 작게
+PROMPT_VERSION = "analysis-v9.1"  # .1: 직전 버전 값도 숫자 근거, 건조·휴지 크게 바뀜 표시 / v8.1 + 직전 버전 diff, 재료 확인, 사진 증상 먼저, 팬 위치 변수, 거의 성공이면 작게
 
 # 바꿀 수 있는 항목(변수) 목록. AI는 원인과 개선 방법에 이 이름 중 하나를 꼭 붙이고,
 # analysis.py의 check_cause_match가 "개선 방법이 원인과 같은 변수인가"를 코드로 한 번 더 확인한다.

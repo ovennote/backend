@@ -104,10 +104,38 @@ def previous_diff_lines(version) -> list[str]:
         big = (change.startswith("오븐 설정") and abs(after["oven_set"] - before["oven_set"]) >= BIG_OVEN_GAP) or (
             change.startswith("굽기 시간") and before["bake_minutes"]
             and abs(after["bake_minutes"] - before["bake_minutes"]) / before["bake_minutes"] >= BIG_TIME_RATIO
-        )
+        ) or (change == f"{before['rest']}→{after['rest']}" and _big_rest_change(prev, version))
         lines.append(f"- {change}" + (" ← 크게 바뀜" if big else ""))
     lines += [f"- 결과: {r}" for r in results]
     return [f"ver{prev.version_no} → ver{version.version_no}"] + (lines or ["- 바꾼 조건 없음"])
+
+
+BIG_REST_RATIO = 0.5    # 건조·휴지·발효 시간 50% 이상 (예: 건조 30분 → 60분)
+
+
+def _big_rest_change(prev, version) -> bool:
+    """건조·휴지 시간이 크게 바뀌었나 (v9.1). 시험에서 건조 30→60분(2배)인데 표시가 안 붙었다.
+    종류가 바뀌거나(건조→냉장 휴지) 없던 휴지가 생겨도 크게 바뀐 것으로 본다."""
+    a, b = prev.rest_minutes or 0, version.rest_minutes or 0
+    if (prev.rest_type or "") != (version.rest_type or "") or not a or not b:
+        return a != b or (prev.rest_type or "") != (version.rest_type or "")
+    return abs(b - a) / a >= BIG_REST_RATIO
+
+
+def previous_evidence(version) -> list[str]:
+    """직전 버전 값도 숫자 근거로 쓴다 (v9.1). 예: ver4 150℃ → ver5 170℃로 올려서 탔으면 "170℃ → 160℃"는
+    참고자료에 160이 없어도 두 기록 사이 값이라 근거가 있다. 두 버전 사이 범위("150~170℃")로 넘긴다."""
+    prev = previous_version(version)
+    if prev is None:
+        return []
+    out = []
+    for before, after, unit in [(prev.oven_temp, version.oven_temp, "℃"),
+                                (prev.bake_minutes, version.bake_minutes, "분"),
+                                (prev.rest_minutes, version.rest_minutes, "분")]:
+        if before and after and before != after:
+            low, high = sorted((before, after))
+            out.append(f"직전 버전 기록 {low}~{high}{unit}")
+    return out
 
 
 def _ingredient_name(item) -> str:
@@ -429,7 +457,8 @@ def analyze_version(version) -> dict:
         # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
         items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
         items, too_big = check_near_success(version, items)  # 검문소 1.5 (v9): 거의 성공이면 큰 변경 빼기
-        numbers_ok, no_evidence = check_improvement_numbers([i["change"] for i in items], knowledge)
+        numbers_ok, no_evidence = check_improvement_numbers(
+            [i["change"] for i in items], knowledge + previous_evidence(version))  # v9.1: 직전 버전 값도 근거
         result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
         dropped = [i["change"] for i in off_cause + too_big] + no_evidence
