@@ -17,6 +17,7 @@ from accounts.models import Follow
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from ai.models import AIAnalysis, ChatSession
 from bakings.models import BakingPage, SymptomTag, Version
+from bakings.menu_images import photo_or_menu_image
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
 from community.models import Bookmark, Comment, Like
@@ -200,7 +201,7 @@ class DashboardView(APIView):
             'pageId': current.page_id,
             'pageTitle': current.page.title,
             'menu': _menu(current.page),
-            'thumbnailUrl': _photo_url(photo, request) if photo else None,
+            'thumbnailUrl': photo_or_menu_image(_photo_url(photo, request) if photo else None, current.page.menu, request),
             'resultText': current.symptom_text,
             'changes': version_changes(previous, current),
             'isPublic': current.is_public,

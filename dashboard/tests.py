@@ -252,7 +252,7 @@ class RecentVersionTests(DashboardFixture, TestCase):
         self.assertEqual(recent['changes'], [
             {'field': 'ingredient', 'label': '설탕', 'before': 75, 'after': 70, 'unit': 'g'},
         ])
-        self.assertIsNone(recent['thumbnailUrl'])
+        self.assertIn('/static/menus/', recent['thumbnailUrl'])  # 사진 없음 → 메뉴 기본 이미지
         self.assertTrue(recent['isPublic'])
         self.assertFalse(recent['hasAnalysis'])
 

@@ -53,7 +53,9 @@ class Command(BaseCommand):
                 )
                 symptom_count += 1
 
+        self.symptom_count = 0
         added, placed = self._apply_taxonomy(taxonomy)
+        symptom_count += self.symptom_count
 
         # PK를 직접 지정해 넣으면 PostgreSQL 시퀀스가 따라오지 않아, 이후 관리자 화면 등에서
         # 새로 만들 때 PK 1부터 다시 시도하며 충돌한다 → 시퀀스를 현재 최대값으로 맞춘다 (SQLite는 빈 목록)
@@ -95,4 +97,23 @@ class Command(BaseCommand):
                         self.stderr.write(f"분류표 확인 필요: {m['name']}의 번호가 시드({m['menuId']})와 달라요 ({menu.pk})")
                     Menu.objects.filter(pk=menu.pk).update(**values)
                     placed += 1
+                    if m.get('new'):
+                        self.symptom_count += self._load_symptoms(menu, m.get('symptoms') or [])
         return added, placed
+
+    def _load_symptoms(self, menu, symptoms):
+        """새 메뉴의 실패 증상 태그. 메뉴에 증상이 하나도 없으면 글(버전)을 저장할 수 없어서 함께 넣는다.
+        증상 번호를 다른 메뉴가 쓰고 있으면 건너뛴다(관리자가 직접 만든 태그 보호)."""
+        count = 0
+        for s in symptoms:
+            other = SymptomTag.objects.filter(pk=s['symptomId']).exclude(menu=menu).first()
+            if other is not None:
+                self.stderr.write(f"증상 건너뜀: {s['symptomId']}번은 이미 다른 메뉴의 태그예요 ({other})")
+                continue
+            SymptomTag.objects.update_or_create(
+                pk=s['symptomId'],
+                defaults={'menu': menu, 'name': s['name'], 'description': s['description'],
+                          'causes': s.get('causes') or [], 'fixes': s.get('fixes') or []},
+            )
+            count += 1
+        return count

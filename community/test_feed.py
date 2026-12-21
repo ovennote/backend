@@ -108,7 +108,7 @@ class FeedTests(FeedFixture):
         self.assertEqual(item['menuId'], self.cookie.id)
         self.assertEqual(item['menuName'], '초코칩 쿠키')
         self.assertEqual(item['author']['nickname'], '유정')
-        self.assertIsNone(item['thumbnailUrl'])
+        self.assertIn('/static/menus/', item['thumbnailUrl'])  # 사진 없음 → 메뉴 기본 이미지
         self.assertEqual(item['symptoms'], ['딱딱함', '너무 퍼짐'])  # 고른 순서
         self.assertEqual(item['resultText'], '단맛이 더 편안해졌어요')
         # 비공개 ver2(170℃)를 건너뛰고 공개 ver1과 비교

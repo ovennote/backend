@@ -152,7 +152,7 @@ class RecipeBookViewTests(RecipeBookFixtureMixin, TestCase):
         self.assertEqual(highlight['versionId'], best.pk)
         self.assertEqual(highlight['rating'], 5)
         self.assertEqual(highlight['resultText'], '매끈한 꼬끄를 완성했어요.')
-        self.assertIsNone(highlight['thumbnailUrl'])
+        self.assertIn('/static/menus/', highlight['thumbnailUrl'])  # 사진 없음 → 메뉴 기본 이미지
         self.assertEqual(highlight['changes'], [
             {'field': 'restMinutes', 'label': '건조', 'before': 30, 'after': 60, 'unit': '분'},
             {'field': 'ingredient', 'label': '아몬드 가루', 'before': 100, 'after': 95, 'unit': 'g'},
@@ -317,7 +317,7 @@ class RecipeBookAnalysesViewTests(RecipeBookFixtureMixin, TestCase):
         self.assertEqual(item['pageId'], cookie.id)
         self.assertEqual(item['pageTitle'], '초코칩 쿠키 연구')
         self.assertEqual(item['menu'], {'menuId': self.cookie.id, 'name': '초코칩 쿠키'})
-        self.assertIsNone(item['thumbnailUrl'])
+        self.assertIn('/static/menus/', item['thumbnailUrl'])  # 사진 없음 → 메뉴 기본 이미지
         self.assertEqual(item['cause'], '건조 부족')
         self.assertEqual(item['improvements'], ['건조 30분 → 45분'])
         self.assertTrue(item['isGuess'])

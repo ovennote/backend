@@ -191,7 +191,7 @@
  },
  {
   "title": "버터쿠키",
-  "menu": null,
+  "menu": "버터쿠키",
   "servings": "NCS 실습 1배합(박력분 400g 기준)",
   "ingredients": [
    {
@@ -1206,7 +1206,7 @@
  },
  {
   "title": "치즈케이크",
-  "menu": null,
+  "menu": "치즈케이크",
   "servings": "NCS 실습 1배합(크림치즈 400g 기준)",
   "ingredients": [
    {

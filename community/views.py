@@ -24,6 +24,7 @@ from ai.runner import content_hash
 from ai.similar_failures import search_failures, similar_to_my_version
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from bakings.models import BakingPage, Menu, Version, VersionPhoto, VersionSymptom
+from bakings.menu_images import photo_or_menu_image
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND, VERSION_NOT_FOUND
 from config.pagination import ListPagination
@@ -87,7 +88,7 @@ def _versions_by_page(pages, public_only):
     return grouped
 
 
-def _highlight(versions, request):
+def _highlight(versions, request, menu):
     current, previous = pick_highlight(versions)
     if current is None:
         return None
@@ -96,7 +97,7 @@ def _highlight(versions, request):
         'versionId': current.id,
         'versionNo': current.version_no,
         'rating': current.rating,
-        'thumbnailUrl': _photo_url(photos[0], request) if photos else None,
+        'thumbnailUrl': photo_or_menu_image(_photo_url(photos[0], request) if photos else None, menu, request),
         'resultText': current.symptom_text,
         'createdAt': current.created_at,
         'changes': version_changes(previous, current),
@@ -114,7 +115,7 @@ def _item(page, versions, request):
         'versionCount': len(versions),
         'latestVersionNo': versions[-1].version_no if versions else None,
         'overcomeBadge': any(v.rating == OVERCOME_RATING for v in versions),
-        'highlight': _highlight(versions, request),
+        'highlight': _highlight(versions, request, page.menu),
         'bookmarkedAt': getattr(page, 'bookmarked_at', None),
     }
 
@@ -166,7 +167,8 @@ def _analysis_note(analysis, request):
         'pageId': version.page_id,
         'pageTitle': version.page.title,
         'menu': {'menuId': version.page.menu_id, 'name': version.page.menu.name},
-        'thumbnailUrl': _photo_url(photos[0], request) if photos else None,
+        'thumbnailUrl': photo_or_menu_image(
+            _photo_url(photos[0], request) if photos else None, version.page.menu, request),
         'cause': analysis.cause,
         'improvements': analysis.improvements,
         'isGuess': analysis.is_guess,
@@ -325,7 +327,7 @@ def _feed_item(version, siblings, request):
         'menuId': page.menu_id,
         'menuName': page.menu.name,
         'author': UserSummarySerializer(page.user, context={'request': request}).data,
-        'thumbnailUrl': _photo_url(photos[0], request) if photos else None,
+        'thumbnailUrl': photo_or_menu_image(_photo_url(photos[0], request) if photos else None, page.menu, request),
         'symptoms': [link.tag.name for link in version.symptom_links],
         'resultText': version.symptom_text,
         'changes': version_changes(previous, version),
