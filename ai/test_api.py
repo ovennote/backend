@@ -100,6 +100,11 @@ class AnalysisApiTests(TestCase):
         self.assertEqual(body['type'], 'result')
         self.assertEqual(body['versionId'], self.version.pk)
         self.assertEqual(body['improvements'], ['건조 30분 → 50분'])
+        # OVENOTE-170: 원인 + 다음 시도 한 문단
+        self.assertEqual(
+            body['summary'],
+            '건조가 짧아 표면 막이 안 생김. 다음번에는 ‘건조 30분 → 50분’, 이렇게 바꿔서 해 보는 걸 추천드려요!',
+        )
         self.assertFalse(body['isGuess'])
         self.assertEqual(body['sources'][0]['id'], 'R1')
         self.assertTrue(body['sources'][0]['title'].endswith('…'))
