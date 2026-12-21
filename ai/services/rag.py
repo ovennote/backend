@@ -16,10 +16,31 @@ from .llm import embed, env
 COLLECTION = "baking_knowledge"  # build_index.py와 같은 이름
 TOP_K = 5                        # 주문서에 넣을 자료 수. 많을수록 정확할 수 있지만 토큰(크레딧)이 는다
 MENU_BONUS = 0.05                # 같은 메뉴 자료에 주는 가산점 (data/scripts/ncs/search.py와 같은 값)
+# 관련도 거름망. 점수(1 - 코사인 거리)가 이보다 낮은 자료는 버린다. "(4) 머랭을 이용한 대표적인 쿠키…" 같은
+# 일반 교재 문단이 칸만 채우러 들어오지 않게. 값은 .env의 RAG_MIN_SCORE로 바꿀 수 있다
+MIN_SCORE = 0.4
+# 1등 자료보다 이만큼 넘게 낮은 자료도 버린다. 1등이 0.62면 0.50 아래는 뺀다 (점수 크기가 질문마다 달라서 같이 쓴다)
+MAX_GAP = 0.12
 
 
 class KnowledgeUnavailable(Exception):
     """벡터DB 폴더가 없거나 컬렉션이 없을 때."""
+
+
+def min_score() -> float:
+    try:
+        return float(env("RAG_MIN_SCORE", str(MIN_SCORE)))
+    except ValueError:
+        return MIN_SCORE
+
+
+def keep_relevant(scored: list[tuple[float, object]]) -> list[tuple[float, object]]:
+    """(점수, 자료) 목록에서 관련도 낮은 것을 거른다. 점수 높은 순으로 돌려준다."""
+    scored = sorted(scored, key=lambda h: h[0], reverse=True)
+    if not scored:
+        return []
+    floor = max(min_score(), scored[0][0] - MAX_GAP)
+    return [h for h in scored if h[0] >= floor]
 
 
 @lru_cache(maxsize=1)
@@ -56,6 +77,7 @@ def search_knowledge(
     1) 검색어를 좌표로 바꾸고(GMS 임베딩 1회)
     2) 실패 관련 자료(is_defect) 중 가까운 것을 넉넉히(k×3) 꺼낸 뒤
     3) 같은 메뉴 자료에 가산점을 주고 다시 줄 세워 나머지 칸을 채운다.
+    4) 관련도가 낮은 자료(MIN_SCORE 미만, 1등보다 MAX_GAP 넘게 낮음)는 칸이 남아도 넣지 않는다.
     account는 AI 가계부에 적을 회원 (OVENOTE-39).
     """
     col = get_collection()
@@ -77,8 +99,8 @@ def search_knowledge(
             score += MENU_BONUS
         if doc not in pinned:
             hits.append((score, doc))
-    hits.sort(key=lambda h: h[0], reverse=True)
-    return (pinned + [doc for _, doc in hits])[:k]
+    # 4) 관련도 거름망. 증상 태그와 같은 시드(pinned)는 점수와 상관없이 남긴다
+    return (pinned + [doc for _, doc in keep_relevant(hits)])[:k]
 
 
 def _title(meta: dict, doc: str) -> str:
@@ -101,9 +123,10 @@ def search_documents(query: str, k: int = 4, source: str | None = None, account=
         query_embeddings=[embed(query, account=account)],
         n_results=k,
         where={"source": source} if source else None,
-        include=["documents", "metadatas"],
+        include=["documents", "metadatas", "distances"],
     )
-    return [
-        {"id": doc_id, "title": _title(meta or {}, doc), "text": doc}
-        for doc_id, doc, meta in zip(res["ids"][0], res["documents"][0], res["metadatas"][0])
+    scored = [
+        (1 - dist, {"id": doc_id, "title": _title(meta or {}, doc), "text": doc})
+        for doc_id, doc, meta, dist in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])
     ]
+    return [doc for _, doc in keep_relevant(scored)]  # 관련도 낮은 자료는 출처 칩에도 안 나온다

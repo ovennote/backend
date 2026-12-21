@@ -16,6 +16,27 @@ def _ingredient_line(item) -> str:
     return str(item)
 
 
+def _fmt(value, unit: str) -> str:
+    return f"{value:g}{unit}" if value is not None else "모름"
+
+
+def environment_lines(version) -> list[str]:
+    """환경 줄. 기상청 값은 '바깥 날씨'라고 분명히 적는다 (AI가 -1.8℃를 방 온도로 착각한 적이 있어서).
+    실내 온도·습도 칸(room_temperature, room_humidity)이 있고 값이 있으면 그 줄을 따로 쓴다."""
+    lines = []
+    if version.temperature is not None or version.humidity is not None:
+        if getattr(version, "env_source", "KMA") == "KMA":
+            label = "바깥 날씨(기상청 실외 값, 실내 온도 아님)"
+        else:
+            label = "날씨(사용자가 고친 값)"
+        lines.append(f"{label}: 기온 {_fmt(version.temperature, '℃')}, 습도 {_fmt(version.humidity, '%')}")
+    room_temp = getattr(version, "room_temperature", None)
+    room_hum = getattr(version, "room_humidity", None)
+    if room_temp is not None or room_hum is not None:
+        lines.append(f"실내 온도·습도(사용자 입력): 온도 {_fmt(room_temp, '℃')}, 습도 {_fmt(room_hum, '%')}")
+    return lines
+
+
 def build_version_info(version) -> str:
     """[버전 정보] 칸. 지시서 [입력]에 적은 순서 그대로 한 줄씩 쓴다."""
     lines = [
@@ -28,10 +49,7 @@ def build_version_info(version) -> str:
     lines.append(f"굽기: {version.oven_temp}℃ (오븐 설정 온도), {version.bake_minutes}분")
     if version.rest_minutes:
         lines.append(f"{version.rest_type or '휴지'}: {version.rest_minutes}분")
-    if version.temperature is not None or version.humidity is not None:
-        temp = f"{version.temperature:g}℃" if version.temperature is not None else "모름"
-        hum = f"{version.humidity:g}%" if version.humidity is not None else "모름"
-        lines.append(f"작업 환경(방): 기온 {temp}, 습도 {hum}")
+    lines += environment_lines(version)
     goal = version.goal or version.page.goal
     if goal:
         lines.append(f"목표: {goal}")
@@ -67,10 +85,23 @@ class AnalysisFormatError(Exception):
     """AI 답이 지시서 [답변 형식]과 다를 때. 저장하면 화면이 깨지니 여기서 막는다."""
 
 
+def _improvement_item(item) -> dict:
+    """개선 1개를 {variable, change, reason}으로. v8은 객체로 받고, 예전 모양(글자 한 줄)도 받아 준다."""
+    if isinstance(item, str):
+        return {"variable": "", "change": item.strip(), "reason": ""}
+    if isinstance(item, dict) and isinstance(item.get("change"), str):
+        variable = item.get("variable") if isinstance(item.get("variable"), str) else ""
+        reason = item.get("reason") if isinstance(item.get("reason"), str) else ""
+        return {"variable": variable.strip(), "change": item["change"].strip(), "reason": reason.strip()}
+    raise AnalysisFormatError("improvements는 {variable, change, reason} 목록이어야 합니다.")
+
+
 def parse_analysis_result(data: dict) -> dict:
     """AI 답 검사. 약속한 두 모양 중 하나면 깨끗하게 정리해서 돌려준다.
 
-    결과: {"type": "result", "cause": str, "improvements": [str, ...]}  (개선 0~2개, 규칙 2·8)
+    결과: {"type": "result", "cause": str, "cause_variable": str, "improvements": [str, ...],
+           "improvement_items": [{"variable", "change", "reason"}, ...]}  (개선 0~2개, 규칙 2·8)
+           improvements(글자 목록)는 화면·저장용 = 각 항목의 change
     되묻기: {"type": "question", "question": str}
     """
     if not isinstance(data, dict):
@@ -79,15 +110,19 @@ def parse_analysis_result(data: dict) -> dict:
 
     if kind == "result":
         cause = data.get("cause")
-        improvements = data.get("improvements", [])
+        raw_items = data.get("improvements", [])
         if not isinstance(cause, str) or not cause.strip():
             raise AnalysisFormatError("cause가 비어 있습니다.")
-        if not isinstance(improvements, list) or not all(isinstance(i, str) for i in improvements):
-            raise AnalysisFormatError("improvements는 글자 목록이어야 합니다.")
-        improvements = [i.strip() for i in improvements if i.strip()]
-        if len(improvements) > 2:
+        if not isinstance(raw_items, list):
+            raise AnalysisFormatError("improvements는 목록이어야 합니다.")
+        items = [i for i in (_improvement_item(r) for r in raw_items) if i["change"]]
+        if len(items) > 2:
             raise AnalysisFormatError("개선 방법이 2개를 넘었습니다.")
-        return {"type": "result", "cause": cause.strip(), "improvements": improvements}
+        cause_variable = data.get("cause_variable") if isinstance(data.get("cause_variable"), str) else ""
+        return {
+            "type": "result", "cause": cause.strip(), "cause_variable": cause_variable.strip(),
+            "improvements": [i["change"] for i in items], "improvement_items": items,
+        }
 
     if kind == "question":
         question = data.get("question")
@@ -96,6 +131,53 @@ def parse_analysis_result(data: dict) -> dict:
         return {"type": "question", "question": question.strip()}
 
     raise AnalysisFormatError(f"알 수 없는 type: {kind!r}")
+
+
+# 문장 속 낱말로 변수를 짐작하는 표. AI가 붙인 변수 이름이 문장과 다를 때를 잡으려고 쓴다
+VARIABLE_KEYWORDS = {
+    "굽기 온도": ("굽기 온도", "굽는 온도", "오븐 온도", "오븐이 뜨거", "오븐이 약", "온도가 높", "온도가 낮",
+               "윗불", "아랫불", "과열"),
+    "굽기 시간": ("굽기 시간", "굽는 시간", "덜 구", "오래 구", "너무 구", "과하게 구"),
+    "건조·휴지·발효": ("건조", "휴지", "발효", "숙성", "말리"),
+    "재료·배합": ("배합", "비율", "분량", "설탕", "버터", "밀가루", "아몬드", "달걀", "계란", "우유", "이스트",
+               "베이킹파우더", "재료"),
+    "반죽·머랭 다루기": ("머랭", "마카로나주", "치대", "치댐", "믹싱", "섞", "거품", "휘핑", "글루텐"),
+    "작업 환경": ("실내", "방 온도", "방이"),
+}
+
+
+def guess_variables(text: str) -> set[str]:
+    """문장에 나온 낱말로 어떤 변수 이야기인지 짐작한다. 예: "건조가 부족했어요" → {"건조·휴지·발효"}"""
+    return {name for name, words in VARIABLE_KEYWORDS.items() if any(w in text for w in words)}
+
+
+def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """개선 방법이 1순위 원인을 직접 고치는 변수인지 코드로 확인한다 (v8 검문소).
+
+    왜: 시험에서 원인은 "건조가 부족했어요"인데 제안은 "굽기 온도 150℃ → 155℃"로 따로 논 적이 있다.
+    1) 원인이 고칠 변수(허용 변수)를 정한다.
+       - 원인 문장 낱말로 짐작한 변수 안에 AI가 붙인 cause_variable이 있으면 그것 하나만 허용
+       - AI 이름이 문장과 안 맞으면(문장은 '건조'인데 이름은 '굽기 온도') 문장 쪽을 믿는다
+       - 문장으로 짐작이 안 되면 AI 이름을 믿는다. 둘 다 없으면 검사하지 않는다
+    2) 개선 항목의 변수(없으면 change 문장으로 짐작)가 허용 변수가 아니면 뺀다.
+    다 빠지면 개선 0개(원인만). check_improvement_numbers와 같은 방침이다.
+    돌려주는 것: (남길 항목, 뺀 항목)
+    """
+    guessed = guess_variables(cause)
+    if cause_variable and cause_variable in guessed:
+        allowed = {cause_variable}
+    elif guessed:
+        allowed = guessed
+    elif cause_variable:
+        allowed = {cause_variable}
+    else:
+        return list(items), []
+
+    kept, dropped = [], []
+    for item in items:
+        variables = {item["variable"]} if item["variable"] else guess_variables(item["change"])
+        (kept if variables & allowed else dropped).append(item)
+    return kept, dropped
 
 
 def _plain(text: str) -> str:
@@ -174,6 +256,7 @@ def analyze_version(version) -> dict:
       되묻기: {"type": "question", "question", "clues", "sources", "model", "prompt_version", "usage"}  ← 저장하지 않는다
       photo_count = AI에게 실제로 보낸 사진 수 (OVENOTE-94), photo_ids = 그 사진들의 id (OVENOTE-92, 화면에 보여 줌)
       clues = AI가 기록에서 찾은 단서(v3). 저장용은 아니고 시험·디버깅용
+      improvement_items = 개선마다 {variable, change, reason} (v8). dropped_improvements = 검문소에서 뺀 줄
     """
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
     from .llm import chat_json
@@ -199,7 +282,12 @@ def analyze_version(version) -> dict:
     clues = drop_tag_clues(clues, [t.name for t in version.symptoms.all()])
     dropped = []
     if result["type"] == "result":
-        result["improvements"], dropped = check_improvement_numbers(result["improvements"], knowledge)
+        # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
+        items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
+        numbers_ok, no_evidence = check_improvement_numbers([i["change"] for i in items], knowledge)
+        result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
+        result["improvements"] = [i["change"] for i in result["improvement_items"]]
+        dropped = [i["change"] for i in off_cause] + no_evidence
     return {
         **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "photo_ids": [pk for pk, _ in photo_items],

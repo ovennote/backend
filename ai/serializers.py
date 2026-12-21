@@ -1,3 +1,5 @@
+import re
+
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -10,6 +12,7 @@ SOURCE_TITLE_LENGTH = 40
 class AnalysisSourceSerializer(serializers.Serializer):
     id = serializers.CharField()
     title = serializers.CharField()
+    snippet = serializers.CharField(required=False, help_text='이 기록과 가장 관련 있는 한 줄 (펼치지 않아도 무슨 내용인지 알 수 있게)')
 
 
 class AnalysisRecommendationSerializer(serializers.Serializer):
@@ -33,16 +36,57 @@ class AnalysisPhotoSerializer(serializers.Serializer):
     url = serializers.CharField()
 
 
-def _source_items(sources):
-    """참고자료 본문 목록을 화면용 칩 {id, title}로. 본문이 길어서 앞부분만 제목으로 쓴다."""
+SNIPPET_LENGTH = 80
+
+
+def _bigrams(text: str) -> set[str]:
+    plain = re.sub(r'[\W_]+', '', text)
+    return {plain[i:i + 2] for i in range(len(plain) - 1)}
+
+
+def _source_title(text: str) -> str:
+    """팀 시드 자료("[마카롱] 증상: 피에 없음 - …")는 "[마카롱] 피에 없음"으로, 나머지는 앞부분을 제목으로."""
+    head = text.split('\n', 1)[0]
+    if head.startswith('[') and ' - ' in head:
+        head = head.split(' - ', 1)[0].replace(' 증상:', '')
+    return head if len(head) <= SOURCE_TITLE_LENGTH else f'{head[:SOURCE_TITLE_LENGTH]}…'
+
+
+def _source_snippet(text: str, focus: str) -> str:
+    """자료를 짧은 조각(줄·문장·'; ' 단위)으로 나눠, focus(분석 원인·개선)와 글자가 가장 많이 겹치는 한 조각.
+    팀 시드는 "원인: …" / "개선: …"처럼 어느 칸에서 왔는지 붙인다. focus가 없으면 첫 조각."""
+    pieces = []
+    for line in text.split('\n'):
+        label = ''
+        for name, short in (('주요 원인:', '원인'), ('개선 방법:', '개선')):
+            if line.startswith(name):
+                label, line = short, line[len(name):]
+        for piece in re.split(r';\s*|(?<=[.!?다요])\s+', line):
+            piece = piece.strip()
+            if len(piece) >= 4:
+                pieces.append(f'{label}: {piece}' if label else piece)
+    if not pieces:
+        return ''
+    best = pieces[0]
+    if focus:
+        want = _bigrams(focus)
+        best = max(pieces, key=lambda p: len(_bigrams(p) & want))
+    return best if len(best) <= SNIPPET_LENGTH else f'{best[:SNIPPET_LENGTH]}…'
+
+
+def _source_items(sources, focus: str = ''):
+    """참고자료 본문 목록을 화면용 칩 {id, title, snippet}으로.
+    제목만 잘라 보이면 "주요 원…"처럼 뜻을 알 수 없어서, 이 기록과 관련된 핵심 한 줄(snippet)을 함께 준다."""
     items = []
     for n, source in enumerate(sources, start=1):
         if isinstance(source, dict):
-            items.append({'id': str(source.get('id', f'R{n}')), 'title': str(source.get('title', ''))})
+            text = str(source.get('text') or source.get('title', ''))
+            items.append({'id': str(source.get('id', f'R{n}')), 'title': str(source.get('title', '')),
+                          'snippet': _source_snippet(text, focus)})
             continue
-        text = ' '.join(str(source).split())
-        title = text if len(text) <= SOURCE_TITLE_LENGTH else f'{text[:SOURCE_TITLE_LENGTH]}…'
-        items.append({'id': f'R{n}', 'title': title})
+        text = str(source)
+        items.append({'id': f'R{n}', 'title': _source_title(text),
+                      'snippet': _source_snippet(text, focus)})
     return items
 
 
@@ -71,7 +115,8 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(AnalysisSourceSerializer(many=True))
     def get_sources(self, obj):
-        return _source_items(obj.sources)
+        focus = ' '.join([obj.cause, *[str(i) for i in obj.improvements or []]])
+        return _source_items(obj.sources, focus)
 
     # 저장된 스냅샷을 지금도 공개인 글만 최신 정보로 채운다 (OVENOTE-119)
     @extend_schema_field(AnalysisRecommendationSerializer(many=True))
