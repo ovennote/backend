@@ -5,6 +5,8 @@ AI에게 오픈북 시험을 보게 하는 부분. 지식자료 1,769건(팀 시
 벡터DB는 data/scripts/ncs/build_index.py로 만들고 깃에는 올리지 않는다(.gitignore).
   CHROMA_DIR=...   (기본 backend/data/processed/chroma)
 """
+import re
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 
@@ -21,10 +23,31 @@ MENU_BONUS = 0.05                # 같은 메뉴 자료에 주는 가산점 (dat
 MIN_SCORE = 0.4
 # 1등 자료보다 이만큼 넘게 낮은 자료도 버린다. 1등이 0.62면 0.50 아래는 뺀다 (점수 크기가 질문마다 달라서 같이 쓴다)
 MAX_GAP = 0.12
+# 증상 태그와 같은 시드(pinned)가 있으면, 다른 증상의 팀 시드는 1등과 이만큼 이내일 때만, 최대 1개만 넣는다 (v9)
+# 왜: 증상 하나만 골라도 마카롱 증상 문서 5개가 다 붙었다(같은 메뉴라 점수가 비슷하게 높다)
+SEED_GAP = 0.05
+MAX_OTHER_SEEDS = 1
 
 
 class KnowledgeUnavailable(Exception):
     """벡터DB 폴더가 없거나 컬렉션이 없을 때."""
+
+
+def clean_text(text: str) -> str:
+    """PDF에서 뽑은 글의 깨진 글자 정리 (v9). 사용자 영역 글자(PDF 글꼴 기호, 예: \uf0b7), 제어 문자,
+    대체 문자(U+FFFD), 폭 없는 공백을 지우고 겹친 띄어쓰기를 하나로. 줄바꿈은 남긴다."""
+    out = []
+    for ch in str(text):
+        cat = unicodedata.category(ch)
+        if ch in "\n\t":
+            out.append(ch)
+        elif cat in ("Co", "Cs", "Cc", "Cf") or ch == "\ufffd":
+            out.append(" ")
+        else:
+            out.append(ch)
+    text = "".join(out)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return "\n".join(line.strip() for line in text.split("\n")).strip()
 
 
 def min_score() -> float:
@@ -78,6 +101,8 @@ def search_knowledge(
     2) 실패 관련 자료(is_defect) 중 가까운 것을 넉넉히(k×3) 꺼낸 뒤
     3) 같은 메뉴 자료에 가산점을 주고 다시 줄 세워 나머지 칸을 채운다.
     4) 관련도가 낮은 자료(MIN_SCORE 미만, 1등보다 MAX_GAP 넘게 낮음)는 칸이 남아도 넣지 않는다.
+       증상 태그 시드가 있으면 다른 증상의 팀 시드는 1등과 SEED_GAP 이내일 때 최대 1개만 넣는다.
+    5) PDF 깨진 글자를 정리해서 돌려준다.
     account는 AI 가계부에 적을 회원 (OVENOTE-39).
     """
     col = get_collection()
@@ -98,9 +123,20 @@ def search_knowledge(
         if menu and menu in (meta.get("menus") or ""):
             score += MENU_BONUS
         if doc not in pinned:
-            hits.append((score, doc))
+            hits.append((score, (doc, (meta or {}).get("source"))))
     # 4) 관련도 거름망. 증상 태그와 같은 시드(pinned)는 점수와 상관없이 남긴다
-    return (pinned + [doc for _, doc in keep_relevant(hits)])[:k]
+    kept = keep_relevant(hits)
+    if pinned and kept:
+        top, others, seeds = kept[0][0], [], 0
+        for score, (doc, source) in kept:
+            if source == "팀 시드":
+                if seeds >= MAX_OTHER_SEEDS or score < top - SEED_GAP:
+                    continue
+                seeds += 1
+            others.append((score, (doc, source)))
+        kept = others
+    docs = pinned + [doc for _, (doc, _) in kept]
+    return [clean_text(d) for d in docs][:k]  # 5) PDF 깨진 글자 정리
 
 
 def _title(meta: dict, doc: str) -> str:
@@ -126,7 +162,7 @@ def search_documents(query: str, k: int = 4, source: str | None = None, account=
         include=["documents", "metadatas", "distances"],
     )
     scored = [
-        (1 - dist, {"id": doc_id, "title": _title(meta or {}, doc), "text": doc})
+        (1 - dist, {"id": doc_id, "title": _title(meta or {}, doc), "text": clean_text(doc)})
         for doc_id, doc, meta, dist in zip(res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0])
     ]
     return [doc for _, doc in keep_relevant(scored)]  # 관련도 낮은 자료는 출처 칩에도 안 나온다

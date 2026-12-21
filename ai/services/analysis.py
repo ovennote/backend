@@ -16,6 +16,10 @@ def _ingredient_line(item) -> str:
     return str(item)
 
 
+NEAR_SUCCESS_RATING = 4  # 별점 4 이상이면 "거의 성공" → 큰 변경을 하지 않는다 (v9)
+NEAR_SUCCESS_TEMP_LIMIT = 10  # 거의 성공한 기록에서 허용하는 굽기 온도 변경 폭(℃)
+
+
 def _fmt(value, unit: str) -> str:
     return f"{value:g}{unit}" if value is not None else "모름"
 
@@ -56,6 +60,8 @@ def build_version_info(version) -> str:
     tags = [t.name for t in version.symptoms.all()]
     lines.append("실패 증상 태그: " + (", ".join(tags) or "없음"))
     lines.append(f"증상 설명: {version.symptom_text}")
+    if getattr(version, "rating", None):
+        lines.append(f"별점(사용자 자기평가): {version.rating}/5" + (" ← 거의 성공" if version.rating >= NEAR_SUCCESS_RATING else ""))
     if version.additional_info:
         lines.append(f"추가 정보: {version.additional_info}")
     return "\n".join(lines)
@@ -67,16 +73,86 @@ def get_oven_offset(user) -> int:
     return oven.temp_offset if oven else 0
 
 
+# 직전 버전과 비교해 "크게 바뀐 것"으로 표시하는 기준
+BIG_OVEN_GAP = 10       # 오븐 설정 온도 10℃ 이상
+BIG_TIME_RATIO = 0.2    # 굽기 시간 20% 이상
+
+
+def previous_version(version):
+    """같은 페이지에서 바로 앞 번호 버전. 없으면 None."""
+    return (version.page.versions.filter(version_no__lt=version.version_no)
+            .order_by("-version_no").prefetch_related("symptoms").first())
+
+
+def previous_diff_lines(version) -> list[str]:
+    """직전 버전과 달라진 조건 (v9). 비교 분석(comparison.py)과 같은 diff_rows로 찾고, 크게 바뀐 것은 표시한다.
+
+    왜: 테스트 ver.2에서 오븐을 20℃ 올렸고 메모에 "갈색", "바닥 탐"이 있었는데 AI가 원인을 머랭으로 봤다.
+    한 버전만 보면 "무엇을 바꿨는지"를 모르니, 바꾼 조건을 따로 적어 먼저 검토하게 한다.
+    """
+    from .comparison import diff_rows, version_row
+
+    prev = previous_version(version)
+    if prev is None:
+        return []
+    offset = get_oven_offset(version.page.user)
+    before, after = version_row(prev, offset), version_row(version, offset)
+    changes, results = diff_rows(before, after)
+    lines = []
+    for change in changes:
+        change = change.replace("방 기온", "바깥 기온(기상청)").replace("방 습도", "바깥 습도(기상청)")
+        big = (change.startswith("오븐 설정") and abs(after["oven_set"] - before["oven_set"]) >= BIG_OVEN_GAP) or (
+            change.startswith("굽기 시간") and before["bake_minutes"]
+            and abs(after["bake_minutes"] - before["bake_minutes"]) / before["bake_minutes"] >= BIG_TIME_RATIO
+        )
+        lines.append(f"- {change}" + (" ← 크게 바뀜" if big else ""))
+    lines += [f"- 결과: {r}" for r in results]
+    return [f"ver{prev.version_no} → ver{version.version_no}"] + (lines or ["- 바꾼 조건 없음"])
+
+
+def _ingredient_name(item) -> str:
+    name = item.get("name", "") if isinstance(item, dict) else str(item)
+    return re.sub(r"\s+", "", name).replace("슈거", "슈가")
+
+
+def unusual_ingredients(version) -> list[str]:
+    """이 메뉴의 기본 레시피들에 한 번도 안 나오는 재료 (v9).
+
+    왜: 마카롱에 고구마·감자·박력분을 적었는데 AI가 재료는 보지 않고 증상 태그만 보고 분석했다.
+    레시피 표(recipes.Recipe)에서 같은 메뉴 레시피의 재료 이름을 모아, 거기에 없는 재료를 따로 알려 준다.
+    "흰자"와 "달걀흰자"처럼 한쪽이 다른 쪽을 품으면 같은 재료로 본다. 메뉴 레시피가 없으면 검사하지 않는다.
+    """
+    from recipes.models import Recipe
+
+    known = set()
+    for ingredients in Recipe.objects.filter(menu_id=version.page.menu_id).values_list("ingredients", flat=True):
+        known |= {_ingredient_name(i) for i in ingredients or []}
+    known.discard("")
+    if len(known) < 3:
+        return []
+    odd = []
+    for item in version.ingredients:
+        name = _ingredient_name(item)
+        if name and not any(name in k or k in name for k in known):
+            odd.append(_ingredient_line(item))
+    return odd
+
+
 def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) -> str:
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
     real = version.oven_temp + offset
-    photos = f"[사진]\n{photo_count}장 첨부\n\n" if photo_count else ""  # 없으면 칸을 아예 뺀다
+    photos = (f"[사진]\n{photo_count}장 첨부. 태그와 상관없이 사진에 보이는 증상을 먼저 모두 찾아.\n\n"
+              if photo_count else "")  # 없으면 칸을 아예 뺀다
+    diff = previous_diff_lines(version)
+    diff_part = "[직전 버전과 달라진 점]\n" + "\n".join(diff) + "\n\n" if diff else ""
+    odd = unusual_ingredients(version)
+    odd_part = (f"[재료 확인]\n이 메뉴 기본 레시피에 없는 재료: {', '.join(odd)}\n\n" if odd else "")
     refs = "\n".join(f"- {k}" for k in knowledge) or "- 관련 자료 없음"
     return (
         f"[버전 정보]\n{build_version_info(version)}\n\n"
         f"[오븐 보정값]\n{offset:+d}℃ (설정 {version.oven_temp}℃ → 실제 약 {real}℃)\n\n"
-        f"{photos}"
+        f"{diff_part}{odd_part}{photos}"
         f"[참고자료]\n{refs}"
     )
 
@@ -135,14 +211,16 @@ def parse_analysis_result(data: dict) -> dict:
 
 # 문장 속 낱말로 변수를 짐작하는 표. AI가 붙인 변수 이름이 문장과 다를 때를 잡으려고 쓴다
 VARIABLE_KEYWORDS = {
-    "굽기 온도": ("굽기 온도", "굽는 온도", "오븐 온도", "오븐이 뜨거", "오븐이 약", "온도가 높", "온도가 낮",
-               "윗불", "아랫불", "과열"),
+    "굽기 온도": ("굽기 온도", "굽는 온도", "오븐 온도", "오븐 설정", "오븐이 뜨거", "오븐이 약", "온도가 높", "온도가 낮",
+               "온도를 올", "온도를 높", "윗불", "아랫불", "과열", "갈색", "탔", "타서", "색이 진", "열이 강"),
     "굽기 시간": ("굽기 시간", "굽는 시간", "덜 구", "오래 구", "너무 구", "과하게 구"),
     "건조·휴지·발효": ("건조", "휴지", "발효", "숙성", "말리"),
     "재료·배합": ("배합", "비율", "분량", "설탕", "버터", "밀가루", "아몬드", "달걀", "계란", "우유", "이스트",
                "베이킹파우더", "재료"),
     "반죽·머랭 다루기": ("머랭", "마카로나주", "치대", "치댐", "믹싱", "섞", "거품", "휘핑", "글루텐"),
     "작업 환경": ("실내", "방 온도", "방이"),
+    "팬 위치·오븐 다루기": ("치우침", "치우쳐", "한쪽", "고르지", "팬 위치", "위치", "돌려", "돌리", "선반", "열선",
+                      "오븐 문", "예열"),
 }
 
 
@@ -199,6 +277,24 @@ def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tup
         variable = canonical_variable(item["variable"])
         variables = {variable} if variable else guess_variables(item["change"])
         (kept if variables & allowed else dropped).append(item)
+    return kept, dropped
+
+
+def check_near_success(version, items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """거의 성공한 기록(별점 4 이상)에서 굽기 온도를 10℃ 넘게 바꾸는 큰 변경은 뺀다 (v9).
+    왜: 테스트 ver.4(거의 성공)에서 원인은 열 치우침인데 온도를 크게 내리라고 했다. 거의 다 된 기록은 작게 고친다."""
+    if (getattr(version, "rating", None) or 0) < NEAR_SUCCESS_RATING:
+        return list(items), []
+    kept, dropped = [], []
+    for item in items:
+        change = item["change"]
+        big = False
+        if "℃" in change and ("→" in change or "->" in change):
+            left, right = re.split(r"→|->", change, maxsplit=1)
+            x, y = _quantities(left), _quantities(right)
+            if x and y and abs(y[0][0] - x[-1][0]) > NEAR_SUCCESS_TEMP_LIMIT:
+                big = True
+        (dropped if big else kept).append(item)
     return kept, dropped
 
 
@@ -332,10 +428,11 @@ def analyze_version(version) -> dict:
     if result["type"] == "result":
         # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
         items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
+        items, too_big = check_near_success(version, items)  # 검문소 1.5 (v9): 거의 성공이면 큰 변경 빼기
         numbers_ok, no_evidence = check_improvement_numbers([i["change"] for i in items], knowledge)
         result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
-        dropped = [i["change"] for i in off_cause] + no_evidence
+        dropped = [i["change"] for i in off_cause + too_big] + no_evidence
         if dropped and not result["improvements"]:
             # 검문소 3 (v8.1): 다 빠졌으면 참고자료의 개선 방법 중 원인 변수에 맞는 한 조각으로 채운다
             fallback = fallback_improvement(result["cause"], result["cause_variable"], knowledge)

@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v8.1')
+        self.assertEqual(result['prompt_version'], 'analysis-v9')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -860,3 +860,89 @@ class SourceCardTests(TestCase):
     def test_without_focus_first_piece(self):
         from ai.serializers import _source_items
         self.assertEqual(_source_items(['짧은 자료입니다. 둘째 문장'])[0]['snippet'], '짧은 자료입니다.')
+
+
+class AnalysisV9Tests(MacaronVersionMixin, TestCase):
+    """배포 후 테스트에서 찾은 문제 (v9): 직전 버전 diff, 재료 확인, 거의 성공, 참고자료 정리."""
+
+    def add_version(self, **kw):
+        fields = dict(page=self.version.page, version_no=2, ingredients=self.version.ingredients,
+                      steps=self.version.steps, oven_temp=150, bake_minutes=14, rest_minutes=30,
+                      rest_type=Version.RestType.DRY, symptom_text='바닥이 탐')
+        fields.update(kw)
+        return Version.objects.create(**fields)
+
+    def test_previous_diff_marks_big_oven_change(self):
+        from ai.services.analysis import build_analysis_input
+        v2 = self.add_version(oven_temp=170)
+        text = build_analysis_input(v2, [])
+        self.assertIn('[직전 버전과 달라진 점]', text)
+        self.assertIn('ver1 → ver2', text)
+        self.assertIn('오븐 설정 150→170℃ ← 크게 바뀜', text)
+
+    def test_first_version_has_no_diff(self):
+        from ai.services.analysis import build_analysis_input
+        self.assertNotIn('[직전 버전과 달라진 점]', build_analysis_input(self.version, []))
+
+    def test_unusual_ingredients(self):
+        from ai.services.analysis import build_analysis_input, unusual_ingredients
+        from recipes.models import Recipe
+        Recipe.objects.create(menu=self.version.page.menu, title='기본 마카롱', source_type='seed', source_name='팀',
+                              ingredients=[{'name': '아몬드가루'}, {'name': '슈가파우더'}, {'name': '흰자'}, {'name': '설탕'}])
+        self.version.ingredients = [{'name': '고구마', 'amount': 100, 'unit': 'g'}, {'name': '달걀흰자', 'amount': 2, 'unit': '개'},
+                                    {'name': '슈거 파우더', 'amount': 90, 'unit': 'g'}]
+        self.assertEqual(unusual_ingredients(self.version), ['고구마 100g'])  # 달걀흰자·슈거 파우더는 같은 재료로 본다
+        self.assertIn('[재료 확인]\n이 메뉴 기본 레시피에 없는 재료: 고구마 100g', build_analysis_input(self.version, []))
+
+    def test_no_recipe_no_ingredient_check(self):
+        from ai.services.analysis import unusual_ingredients
+        self.assertEqual(unusual_ingredients(self.version), [])
+
+    def test_near_success_drops_big_temperature_change(self):
+        from ai.services.analysis import check_near_success
+        items = [{'variable': '굽기 온도', 'change': '굽기 온도 160℃ → 140℃', 'reason': ''},
+                 {'variable': '굽기 온도', 'change': '굽기 온도 160℃ → 155℃', 'reason': ''}]
+        self.version.rating = 4
+        kept, dropped = check_near_success(self.version, items)
+        self.assertEqual([i['change'] for i in kept], ['굽기 온도 160℃ → 155℃'])
+        self.version.rating = 2
+        self.assertEqual(check_near_success(self.version, items), (items, []))
+
+    def test_uneven_heat_needs_pan_position(self):
+        """원인이 열 치우침이면 온도 변경은 빠지고 팬 위치 제안만 남는다 (테스트 ver.4)."""
+        from ai.services.analysis import check_cause_match
+        items = [{'variable': '굽기 온도', 'change': '굽기 온도 160℃ → 150℃', 'reason': ''},
+                 {'variable': '팬 위치·오븐 다루기', 'change': '굽는 중간에 팬을 180도 돌리기', 'reason': ''}]
+        kept, _ = check_cause_match('열이 한쪽으로 치우쳐 한쪽만 진하게 구워졌어요', '팬 위치·오븐 다루기', items)
+        self.assertEqual([i['change'] for i in kept], ['굽는 중간에 팬을 180도 돌리기'])
+
+    def test_photo_rule_in_prompt(self):
+        from ai.services.prompts import ANALYSIS_SYSTEM
+        self.assertIn('태그와 상관없이 사진에 보이는 증상', ANALYSIS_SYSTEM)
+        self.assertIn('사진과 글이 충돌하면 글(태그·증상 설명)을 우선해', ANALYSIS_SYSTEM)  # 사용자 결정(12/21)
+        self.assertIn('충돌이 없으면 글과 사진을 함께 분석해', ANALYSIS_SYSTEM)
+
+    def test_rating_line(self):
+        from ai.services.analysis import build_version_info
+        self.version.rating = 4
+        self.assertIn('별점(사용자 자기평가): 4/5 ← 거의 성공', build_version_info(self.version))
+
+
+class RagCleanupTests(TestCase):
+    def test_clean_text(self):
+        self.assertEqual(rag.clean_text('머랭\uf0b7  을\ufffd 친다\x07\n둘째 줄'), '머랭 을 친다\n둘째 줄')
+
+    def test_other_seeds_limited_when_pinned(self):
+        rag.get_collection.cache_clear()
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        self.addCleanup(rag.get_collection.cache_clear)
+        col = chromadb.PersistentClient(path=tmp).create_collection(rag.COLLECTION, metadata={'hnsw:space': 'cosine'})
+        col.add(ids=['p', 's1', 's2', 's3', 'n'],
+                documents=['고정 시드', '다른 시드1', '다른 시드2', '다른 시드3', 'NCS \uf0b7본문'],
+                embeddings=[[0, 1], [1, 0], [1, 0.01], [1, 0.02], [1, 0.03]],
+                metadatas=[{'source': '팀 시드', 'is_defect': True}] * 4 + [{'source': 'NCS 학습모듈', 'is_defect': True}])
+        rag.get_collection.cache_clear()
+        with patch.dict('os.environ', {'CHROMA_DIR': tmp}), patch('ai.services.rag.embed', return_value=[1, 0]):
+            hits = rag.search_knowledge('q', k=5, pinned_ids=['p'])
+        self.assertEqual(hits, ['고정 시드', '다른 시드1', 'NCS 본문'])  # 다른 시드는 1개만, 깨진 글자는 정리
