@@ -207,6 +207,25 @@ def fork_title(author_nickname, menu_name):
     return f'{author_nickname}님 {menu_name} 따라하기'[:FORK_TITLE_MAX]
 
 
+class IngredientValueSerializer(serializers.Serializer):
+    amount = serializers.FloatField(allow_null=True)
+    unit = serializers.CharField(allow_blank=True)
+    delta = serializers.FloatField(allow_null=True, help_text='바로 앞 버전 대비 증감 (단위가 같을 때만)')
+
+
+class IngredientRowSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    values = IngredientValueSerializer(many=True, allow_null=True,
+                                       help_text='versionNos와 같은 순서. 그 버전에 없는 재료는 null')
+
+
+class IngredientChangesSerializer(serializers.Serializer):
+    """버전별 재료 배합 변화표 (대시보드 focus·페이지 상세 공용)"""
+
+    versionNos = serializers.ListField(child=serializers.IntegerField())
+    rows = IngredientRowSerializer(many=True)
+
+
 class PageDetailSerializer(PageSummarySerializer):
     """POST·GET·PATCH /pages/{id}/ 응답 (API 명세 5장 PageDetail)"""
 
@@ -214,13 +233,14 @@ class PageDetailSerializer(PageSummarySerializer):
     baseRecipe = BaseRecipeSerializer(source='base_recipe', allow_null=True, read_only=True)
     forkedFrom = serializers.SerializerMethodField()
     versions = serializers.SerializerMethodField()
+    ingredientChanges = serializers.SerializerMethodField()
     comparison = serializers.SerializerMethodField()
     isBookmarked = serializers.SerializerMethodField()
     bookmarkCount = serializers.SerializerMethodField()
 
     class Meta(PageSummarySerializer.Meta):
         fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
-                  'baseRecipe', 'forkedFrom', 'overcomeBadge', 'versions', 'comparison',
+                  'baseRecipe', 'forkedFrom', 'overcomeBadge', 'versions', 'ingredientChanges', 'comparison',
                   'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
     @extend_schema_field(ForkedFromSerializer(allow_null=True))
@@ -230,6 +250,13 @@ class PageDetailSerializer(PageSummarySerializer):
     @extend_schema_field(VersionSummarySerializer(many=True))
     def get_versions(self, obj):
         return VersionSummarySerializer(self._visible_versions(obj), many=True, context=self.context).data
+
+    # 버전별 재료 배합 변화 (OVENOTE-168). 대시보드에 있던 표를 노트 상세로 옮김. 보는 사람에게 보이는 버전만
+    @extend_schema_field(IngredientChangesSerializer)
+    def get_ingredientChanges(self, obj):
+        from dashboard.aggregates import ingredient_changes
+
+        return ingredient_changes([(v.version_no, v.ingredients) for v in self._visible_versions(obj)])
 
     # 저장된 AI 비교 분석 (OVENOTE-158, API 명세 8-2). 없거나 남에게 비공개면 null
     @extend_schema_field(OpenApiTypes.OBJECT)

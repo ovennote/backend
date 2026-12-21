@@ -3,7 +3,9 @@
 내 데이터만 보여 주므로 비공개 버전까지 모두 센다.
 목표 달성도는 AI 점수가 아니라 사용자 별점(docs AI 설계안 3-3)으로 그린다.
 """
-from django.db.models import Count, Exists, Max, OuterRef
+from collections import defaultdict
+
+from django.db.models import Count, Exists, Max, OuterRef, Prefetch
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -11,17 +13,22 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.serializers import ErrorSerializer
+from accounts.models import Follow
+from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from ai.models import AIAnalysis, ChatSession
-from bakings.models import BakingPage, Version
+from bakings.models import BakingPage, SymptomTag, Version
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
+from community.models import Bookmark, Comment, Like
 from community.recipe_book import version_changes
 
-from .aggregates import ingredient_changes, month_starts
+from .aggregates import (
+    change_counts, ingredient_changes, month_starts, monthly_activity, symptom_summary,
+)
 from .serializers import DashboardQuerySerializer, DashboardSerializer
 
 SAVED_CHAT_LIMIT = 3  # 대시보드에 보여 줄 저장한 대화 수. 전체는 GET /chat/sessions/?saved=true
+RECIPE_BOOK_LIMIT = 3  # 대시보드에 보여 줄 최근 담은 레시피 수. 전체는 레시피북 화면
 
 
 def _menu(page):
@@ -56,14 +63,26 @@ class DashboardView(APIView):
             .order_by('-last_baked_at', '-id')
         )
 
-        this_month, last_month = month_starts(timezone.localtime())
-        my_versions = Version.objects.filter(page__user=user)
+        now = timezone.localtime()
+        this_month, last_month = month_starts(now)
+        # 내 버전 전부를 한 번에 읽어 통계·전체 현황을 계산한다 (개인 데이터라 많지 않다)
+        versions = list(
+            Version.objects.filter(page__user=user)
+            .only('id', 'page_id', 'version_no', 'rating', 'is_public', 'created_at',
+                  'oven_temp', 'bake_minutes', 'rest_minutes', 'rest_type', 'ingredients')
+            .prefetch_related(Prefetch('symptoms', queryset=SymptomTag.objects.select_related('menu')))
+            .order_by('page_id', 'version_no', 'id')
+        )
+        by_page = defaultdict(list)
+        for v in versions:
+            by_page[v.page_id].append(v)
+
         stats = {
             'pageCount': len(pages),
             'versionCount': sum(p.version_count for p in pages),
             'overcomeCount': sum(1 for p in pages if p.overcome),
-            'versionsThisMonth': my_versions.filter(created_at__gte=this_month).count(),
-            'versionsLastMonth': my_versions.filter(created_at__gte=last_month, created_at__lt=this_month).count(),
+            'versionsThisMonth': sum(1 for v in versions if v.created_at >= this_month),
+            'versionsLastMonth': sum(1 for v in versions if last_month <= v.created_at < this_month),
         }
 
         page_id = query.validated_data.get('pageId')
@@ -81,13 +100,63 @@ class DashboardView(APIView):
                     'pageId': p.pk, 'title': p.title, 'menu': _menu(p), 'status': p.status,
                     'versionCount': p.version_count, 'overcome': p.overcome,
                     'lastBakedAt': p.last_baked_at,
+                    'latestVersionId': by_page[p.pk][-1].pk if by_page[p.pk] else None,
+                    'latestRating': by_page[p.pk][-1].rating if by_page[p.pk] else None,
                 }
                 for p in pages
             ],
+            'overview': self._overview(user, request, pages, versions, by_page, now),
             'focus': self._focus(focus_page) if focus_page else None,
             'recentVersion': self._recent_version(user, request),
             **self._saved_chats(user),
         })
+
+    @staticmethod
+    def _overview(user, request, pages, versions, by_page, now):
+        """사용자 전체 현황 (OVENOTE-168). 노트 하나가 아니라 내 베이킹 전반을 요약한다."""
+        tz = timezone.get_current_timezone()
+        ratings = [v.rating for v in versions if v.rating is not None]
+        book = (
+            Bookmark.objects.filter(user=user, page__in=BakingPage.objects.visible_to(user))
+            .select_related('page__menu', 'page__user')
+            .order_by('-created_at', '-id')
+        )
+        recent_book = list(book[:RECIPE_BOOK_LIMIT])
+        return {
+            'inProgressCount': sum(1 for p in pages if p.status == BakingPage.Status.IN_PROGRESS),
+            'doneCount': sum(1 for p in pages if p.status == BakingPage.Status.DONE),
+            'averageRating': round(sum(ratings) / len(ratings), 1) if ratings else None,
+            'ratedCount': len(ratings),
+            'analyzedVersionCount': AIAnalysis.objects.filter(version__page__user=user).count(),
+            'activity': monthly_activity([(v.created_at.astimezone(tz), v.rating) for v in versions], now),
+            'symptoms': symptom_summary({
+                page_id: [[(t.pk, t.name, t.menu.name) for t in v.symptoms.all()] for v in page_versions]
+                for page_id, page_versions in by_page.items()
+            }),
+            'changes': change_counts([
+                version_changes(previous, current)
+                for page_versions in by_page.values()
+                for previous, current in zip(page_versions, page_versions[1:])
+            ]),
+            'reactions': {
+                'publicVersionCount': sum(1 for v in versions if v.is_public),
+                'likesReceived': Like.objects.filter(version__page__user=user).exclude(user=user).count(),
+                'commentsReceived': Comment.objects.filter(version__page__user=user).exclude(user=user).count(),
+                'bookmarksReceived': Bookmark.objects.filter(page__user=user).exclude(user=user).count(),
+                'followerCount': Follow.objects.filter(following=user).count(),
+                'followingCount': Follow.objects.filter(follower=user).count(),
+            },
+            'recipeBook': {
+                'count': book.count() if len(recent_book) == RECIPE_BOOK_LIMIT else len(recent_book),
+                'recent': [
+                    {
+                        'pageId': b.page_id, 'title': b.page.title, 'menu': _menu(b.page),
+                        'author': UserSummarySerializer(b.page.user, context={'request': request}).data,
+                    }
+                    for b in recent_book
+                ],
+            },
+        }
 
     @staticmethod
     def _saved_chats(user):

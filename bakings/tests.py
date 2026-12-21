@@ -497,6 +497,19 @@ class VersionVisibilityRuleTests(VersionTestBase):
         self.assertFalse(res.data['overcomeBadge'])
         self.assertEqual(APIClient().get(reverse('bakings:page-detail', args=[self.page.pk])).status_code, 200)
 
+    def test_page_ingredient_changes_follow_visible_versions(self):
+        # OVENOTE-168: 노트 상세 배합 변화표. 남에게는 공개 버전 열만
+        self.make_version(ingredients=[{'name': '아몬드가루', 'amount': 90, 'unit': 'g'}])
+        url = reverse('bakings:page-detail', args=[self.page.pk])
+        mine = self.client.get(url).data['ingredientChanges']
+        self.assertEqual(mine['versionNos'], [1, 2, 3])
+        almond = next(row for row in mine['rows'] if row['name'] == '아몬드가루')
+        self.assertEqual(almond['values'][2], {'amount': 90, 'unit': 'g', 'delta': 0 - 10})
+        theirs = self.viewer.get(url).data['ingredientChanges']
+        self.assertEqual(theirs['versionNos'], [1, 3])
+        almond = next(row for row in theirs['rows'] if row['name'] == '아몬드가루')
+        self.assertEqual(almond['values'][1]['delta'], -10)
+
     def test_page_hidden_when_no_public_version(self):
         self.client.patch(reverse('bakings:version-visibility', args=[self.public.pk]), {'isPublic': False},
                           format='json')
