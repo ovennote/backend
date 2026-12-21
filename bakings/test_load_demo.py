@@ -35,3 +35,13 @@ class LoadDemoTests(TestCase):
         self._run('--delete')
         self.assertFalse(User.objects.filter(email__endswith='@demo.ovenote').exists())
         self.assertFalse(Version.objects.exists())
+
+    def test_if_missing_keeps_existing_data(self):
+        self._run()
+        page = BakingPage.objects.get(user__email='main@demo.ovenote', menu__name='마카롱')
+        self._run('--if-missing')  # 이미 있으면 지우고 다시 만들지 않는다
+        self.assertTrue(BakingPage.objects.filter(pk=page.pk).exists())
+
+    def test_if_missing_loads_when_empty(self):
+        self._run('--if-missing')
+        self.assertEqual(User.objects.filter(email__endswith='@demo.ovenote').count(), 4)
