@@ -1092,3 +1092,16 @@ class AnalysisV94Tests(MacaronVersionMixin, TestCase):
         self.assertEqual(same_unit('휴지 1시간 → 90분'), '휴지 60분 → 90분')
         for same in ['휴지 90분 → 2시간', '건조 30분 → 50분', '1시간 30분 → 2시간', '굽기 온도 150℃ → 140℃']:
             self.assertEqual(same_unit(same), same)
+
+
+class EvalGradeTests(TestCase):
+    def test_grade(self):
+        """시험 세트 채점 (manage.py eval_analysis). GMS는 부르지 않는다."""
+        from ai.management.commands.eval_analysis import grade
+        case = {'expected_keywords': ['휴지'], 'expected_variable': ['건조·휴지·발효']}
+        item = {'variable': '휴지', 'change': '휴지 0분 → 30분', 'reason': ''}
+        good = {'type': 'result', 'cause': '휴지가 부족했어요.', 'cause_variable': '휴지', 'improvement_items': [item]}
+        self.assertTrue(all(grade(case, good).values()))
+        bad = grade(case, {'type': 'result', 'cause': '온도가 높음', 'cause_variable': '굽기 온도', 'improvement_items': []})
+        self.assertEqual([k for k, ok in bad.items() if ok], ['clean_text'])
+        self.assertEqual(grade({'expected_keywords': [], 'expected_variable': []}, {'type': 'question'}), {'cause': True})
