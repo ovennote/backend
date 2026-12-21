@@ -60,6 +60,18 @@ docker compose exec backend python manage.py shell -c "from ai.services import r
 docker compose up -d --build                        # 코드 받은 뒤 다시 배포
 ```
 
+### 시연 데이터 (발표용)
+
+```sh
+docker compose exec backend python manage.py load_demo            # 넣기 (다시 실행하면 지우고 새로 만듦)
+docker compose exec backend python manage.py load_demo --delete   # 시연 데이터만 지우기
+python manage.py load_demo                                        # Docker 없이 로컬에서
+```
+
+- 더미 계정 4개, 비밀번호는 모두 `ovenote1234!`: `main@demo.ovenote`(몽글베이커, 시연 주인공) · `butter@demo.ovenote`(버터한스푼) · `dawn@demo.ovenote`(새벽반죽) · `canele@demo.ovenote`(까눌레요정)
+- 몽글베이커의 마카롱 시리즈: ver1 피에 없음·윗면 갈라짐(별 1) → ver2 속 빔(별 3) → ver3 극복(별 5), AI 분석·비교 결과는 미리 써 둔 고정 문장
+- GMS를 부르지 않아요(크레딧 0). `@demo.ovenote` 계정만 지우고 다시 만들어서 진짜 회원 데이터는 그대로예요
+
 ## CI/CD (GitHub Actions → Lightsail)
 
 `.github/workflows/ci-cd.yml` (frontend 저장소에도 같은 이름으로 있음)
