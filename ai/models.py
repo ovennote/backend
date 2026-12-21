@@ -88,6 +88,7 @@ class LlmUsage(models.Model):
         QUESTION = 'question', '되묻기'
         COMPARISON = 'comparison', '버전 비교'
         CHAT = 'chat', '챗봇'
+        SUMMARY = 'summary', '대화 요약'
         EMBED = 'embed', '검색 임베딩'
 
     # 누가 썼나. 회원이 탈퇴해도 쓴 돈은 그대로니까, 줄은 남기고 이름 칸만 비운다
@@ -130,6 +131,10 @@ class ChatSession(models.Model):
     title = models.CharField('제목', max_length=100, blank=True)
     created_at = models.DateTimeField('시작일', default=timezone.now)
     last_message_at = models.DateTimeField('마지막 메시지', default=timezone.now)
+    # 저장한 대화 (OVENOTE-161). 챗봇 화면을 나가면 대화는 초기화되고, '저장'한 것만 요약과 함께 대시보드에 남는다.
+    # 저장하지 않은 대화도 지우지는 않는다(하루 대화 제한을 저장된 답 수로 세기 때문)
+    summary = models.TextField('저장 요약', blank=True)
+    saved_at = models.DateTimeField('저장일', null=True, blank=True)
 
     class Meta:
         verbose_name = '챗봇 대화'

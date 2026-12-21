@@ -23,19 +23,26 @@ from bakings.views import NOT_VERSION_OWNER, VERSION_NOT_FOUND
 from config.pagination import ListPagination
 
 from .chat import ChatFailed, ChatTrace, make_title, reset_at, sse, stream_answer, used_today
+from .chat_summary import SummaryFailed, summarize_session
 from .models import ChatMessage, ChatSession
 from .serializers import (
     ChatLimitSerializer,
     ChatMessageCreateSerializer,
     ChatMessageSerializer,
+    ChatSavedSerializer,
     ChatSessionCreateSerializer,
     ChatSessionItemSerializer,
+    ChatSessionListQuerySerializer,
     ChatSessionSerializer,
 )
+from .views import AnalysisThrottle
 
 CHAT_SESSION_NOT_FOUND = {'code': 'CHAT_SESSION_NOT_FOUND', 'message': '대화를 찾을 수 없어요.'}
 CHAT_IN_PROGRESS = {'code': 'CHAT_IN_PROGRESS', 'message': '앞 질문에 답하고 있어요. 답이 끝나면 다시 보내 주세요.'}
 CHAT_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '몽실이가 답하지 못했어요. 잠시 뒤 다시 보내 주세요.'}
+CHAT_EMPTY = {'code': 'CHAT_EMPTY', 'message': '저장할 대화가 없어요. 몽실이와 먼저 이야기해 주세요.'}
+CHAT_SAVE_IN_PROGRESS = {'code': 'CHAT_SAVE_IN_PROGRESS', 'message': '대화를 정리하고 있어요. 잠시만 기다려 주세요.'}
+SUMMARY_LLM_ERROR = {'code': 'LLM_ERROR', 'message': '대화를 요약하지 못했어요. 잠시 뒤 다시 저장해 주세요.'}
 
 # 같은 대화에 동시에 두 번 보내지 않게 잠근다. 답 하나(최대 500토큰) 스트리밍 시간보다 넉넉하게
 LOCK_SECONDS = 120
@@ -83,9 +90,14 @@ class ChatSessionListCreateView(ListAPIView):
     def get_queryset(self):
         if getattr(self, 'swagger_fake_view', False):
             return ChatSession.objects.none()
-        return ChatSession.objects.filter(user=self.request.user).order_by('-last_message_at', '-id')
+        sessions = ChatSession.objects.filter(user=self.request.user)
+        query = ChatSessionListQuerySerializer(data=self.request.query_params)
+        query.is_valid(raise_exception=True)
+        if query.validated_data.get('saved'):  # 저장한 대화만, 저장한 순 (OVENOTE-161)
+            return sessions.filter(saved_at__isnull=False).order_by('-saved_at', '-id')
+        return sessions.order_by('-last_message_at', '-id')
 
-    @extend_schema(tags=['chat'])
+    @extend_schema(parameters=[ChatSessionListQuerySerializer], tags=['chat'])
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 
@@ -118,6 +130,63 @@ class ChatSessionDetailView(APIView):
         if session is None:
             return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
         session.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ChatSessionSaveView(APIView):
+    """POST·DELETE /api/v1/chat/sessions/{sessionId}/save/ — 대화 저장(AI 요약) · 저장 취소 (OVENOTE-161)
+
+    챗봇 화면을 나가면 대화는 초기화된다. 저장한 대화만 요약과 함께 대시보드에 남는다.
+    저장한 뒤 새 메시지가 없으면 AI를 다시 부르지 않고 저장된 요약을 그대로 준다.
+    """
+
+    def get_throttles(self):
+        if self.request.method == 'POST':
+            return [AnalysisThrottle()]
+        return []
+
+    @extend_schema(
+        request=None,
+        responses={200: ChatSavedSerializer, 400: ErrorSerializer, 404: ErrorSerializer,
+                   409: ErrorSerializer, 502: ErrorSerializer},
+        tags=['chat'],
+    )
+    def post(self, request, session_id):
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        messages = list(session.messages.order_by('created_at', 'id'))
+        if not messages:
+            return Response(CHAT_EMPTY, status=status.HTTP_400_BAD_REQUEST)
+        session.message_count = len(messages)
+        if session.saved_at and session.summary and session.saved_at >= messages[-1].created_at:
+            return Response(ChatSavedSerializer(session).data)  # 저장 뒤 새 메시지 없음 → AI 안 부름
+
+        lock = f'chat-save:{session.pk}'
+        if not cache.add(lock, 1, LOCK_SECONDS):
+            return Response(CHAT_SAVE_IN_PROGRESS, status=status.HTTP_409_CONFLICT)
+        try:
+            result = summarize_session(session, messages)
+        except SummaryFailed:
+            return Response(SUMMARY_LLM_ERROR, status=status.HTTP_502_BAD_GATEWAY)
+        finally:
+            cache.delete(lock)
+
+        session.summary = result['summary']
+        session.title = result['title'] or session.title
+        session.saved_at = timezone.now()
+        session.save(update_fields=['summary', 'title', 'saved_at'])
+        return Response(ChatSavedSerializer(session).data)
+
+    @extend_schema(responses={204: None, 404: ErrorSerializer}, tags=['chat'])
+    def delete(self, request, session_id):
+        """대시보드에서 빼기. 대화 자체는 지우지 않는다(지우려면 DELETE /chat/sessions/{id}/)."""
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        session.summary = ''
+        session.saved_at = None
+        session.save(update_fields=['summary', 'saved_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

@@ -122,7 +122,7 @@ class SessionTests(ChatTestBase):
         self.assertEqual([i['sessionId'] for i in body['items']], [new.pk, old.pk])
         self.assertEqual(body['items'][0], {
             'sessionId': new.pk, 'title': '오늘 대화', 'versionId': self.version.pk,
-            'lastMessageAt': body['items'][0]['lastMessageAt'],
+            'lastMessageAt': body['items'][0]['lastMessageAt'], 'summary': '', 'savedAt': None,
         })
 
     def test_delete_own_session_only(self):

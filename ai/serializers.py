@@ -133,9 +133,26 @@ class ChatSessionSerializer(serializers.Serializer):
 
 class ChatSessionItemSerializer(serializers.Serializer):
     sessionId = serializers.IntegerField(source='id')
-    title = serializers.CharField(help_text='첫 질문 앞부분. 아직 질문이 없으면 빈 문자열')
+    title = serializers.CharField(help_text='첫 질문 앞부분(저장하면 AI가 정한 주제). 아직 질문이 없으면 빈 문자열')
     versionId = serializers.IntegerField(source='version_id', allow_null=True)
     lastMessageAt = serializers.DateTimeField(source='last_message_at')
+    summary = serializers.CharField(help_text='저장한 대화의 요약 (OVENOTE-161). 저장 안 했으면 빈 문자열')
+    savedAt = serializers.DateTimeField(source='saved_at', allow_null=True, help_text='저장 안 했으면 null')
+
+
+class ChatSessionListQuerySerializer(serializers.Serializer):
+    saved = serializers.BooleanField(required=False, help_text='true면 저장한 대화만 (저장한 순)')
+
+
+class ChatSavedSerializer(serializers.Serializer):
+    """저장한 대화 (OVENOTE-161). 대시보드 savedChats와 같은 모양"""
+
+    sessionId = serializers.IntegerField(source='id')
+    title = serializers.CharField()
+    summary = serializers.CharField()
+    versionId = serializers.IntegerField(source='version_id', allow_null=True)
+    messageCount = serializers.IntegerField(source='message_count')
+    savedAt = serializers.DateTimeField(source='saved_at')
 
 
 class ChatMessageSerializer(serializers.Serializer):

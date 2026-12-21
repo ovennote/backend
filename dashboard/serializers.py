@@ -75,8 +75,21 @@ class DashboardRecentVersionSerializer(serializers.Serializer):
     createdAt = serializers.DateTimeField()
 
 
+class DashboardSavedChatSerializer(serializers.Serializer):
+    """저장한 몽실이 대화 (OVENOTE-161, API 명세 14장 ChatSaved와 같은 모양)"""
+
+    sessionId = serializers.IntegerField()
+    title = serializers.CharField(help_text='대화 주제 (저장할 때 AI가 정함)')
+    summary = serializers.CharField(help_text='2~3문장 요약')
+    versionId = serializers.IntegerField(allow_null=True, help_text='"굽는 중" 모드로 보던 내 버전')
+    messageCount = serializers.IntegerField()
+    savedAt = serializers.DateTimeField()
+
+
 class DashboardSerializer(serializers.Serializer):
     stats = DashboardStatsSerializer()
     pages = DashboardPageSerializer(many=True)
     focus = DashboardFocusSerializer(allow_null=True, help_text='그래프·배합표를 보여 줄 페이지. 페이지가 없으면 null')
     recentVersion = DashboardRecentVersionSerializer(allow_null=True, help_text='가장 최근에 쓴 내 버전. 없으면 null')
+    savedChats = DashboardSavedChatSerializer(many=True, help_text='최근 저장한 대화 3개 (OVENOTE-161)')
+    savedChatCount = serializers.IntegerField(help_text='저장한 대화 전체 수')

@@ -211,7 +211,8 @@ class DashboardApiTests(DashboardFixture, TestCase):
             p = self.page(title=f'p{i}')
             self.version(p, 1, rating=5)
         # 페이지(집계 포함) · 이번 달 · 지난달 · focus 버전 · 최근 버전 · 그 앞 버전 · 최근 버전 사진
-        with self.assertNumQueries(7):
+        # · 저장한 대화 3개 · 저장한 대화 수 (OVENOTE-161)
+        with self.assertNumQueries(9):
             self.client.get(URL)
 
 
