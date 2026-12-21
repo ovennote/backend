@@ -11,8 +11,8 @@ class SymptomTagInline(admin.TabularInline):
 
 @admin.register(Menu)
 class MenuAdmin(admin.ModelAdmin):
-    list_display = ('id', 'name', 'category', 'symptom_count')
-    list_filter = ('category',)
+    list_display = ('id', 'name', 'category', 'group', 'sort_order', 'symptom_count')
+    list_filter = ('category', 'group')
     search_fields = ('name',)
     inlines = [SymptomTagInline]
 

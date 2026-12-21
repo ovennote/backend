@@ -17,7 +17,8 @@ def load(**kwargs):
 class LoadMenusCommandTests(TestCase):
     def test_loads_team_seed(self):
         load()
-        self.assertEqual(Menu.objects.count(), 22)
+        # 팀 시드 22개 + 분류표의 새 메뉴 19개 (OVENOTE-172). 증상 태그는 팀 시드에만
+        self.assertEqual(Menu.objects.count(), 41)
         self.assertEqual(SymptomTag.objects.count(), 86)
 
         macaron = Menu.objects.get(pk=1)
@@ -34,7 +35,7 @@ class LoadMenusCommandTests(TestCase):
     def test_idempotent(self):
         load()
         load()
-        self.assertEqual(Menu.objects.count(), 22)
+        self.assertEqual(Menu.objects.count(), 41)
         self.assertEqual(SymptomTag.objects.count(), 86)
 
     def test_updates_changed_seed(self):
@@ -53,7 +54,49 @@ class LoadMenusCommandTests(TestCase):
     def test_new_rows_after_seed_do_not_collide(self):
         load()
         menu = Menu.objects.create(name='새 메뉴', category=Menu.Category.BREAD)
-        self.assertGreater(menu.pk, 22)
+        self.assertGreater(menu.pk, 41)
+
+    def test_taxonomy_places_every_menu(self):
+        """분류표 (OVENOTE-172): 대분류 › 중분류 › 메뉴 순서와 새 메뉴"""
+        load()
+        self.assertFalse(Menu.objects.filter(group='').exists())
+        self.assertEqual(
+            {c: Menu.objects.filter(category=c).count() for c in Menu.Category.values},
+            {'제과': 24, '제빵': 16, '기타': 1},
+        )
+        macaron = Menu.objects.get(name='마카롱')
+        self.assertEqual((macaron.category, macaron.group), ('제과', '쿠키·구움과자'))
+        butter = Menu.objects.get(name='버터쿠키')
+        self.assertEqual((butter.pk, butter.group, butter.symptoms.count()), (23, '쿠키·구움과자', 0))
+        self.assertEqual(Menu.objects.get(name='도넛').aliases, ['도너츠', '도나쓰'])
+        # 목록 순서 = 분류표 순서
+        names = list(Menu.objects.values_list('name', flat=True))
+        self.assertEqual(names[:3], ['초코칩쿠키', '버터쿠키', '마카롱'])
+        self.assertEqual(names[-1], '기타')
+        self.assertLess(names.index('브라우니'), names.index('제누와즈'))
+        self.assertLess(names.index('슈'), names.index('커스터드푸딩'))
+
+    def test_taxonomy_with_partial_seed_skips_missing_menus(self):
+        seed = [{'menuId': 1, 'name': '마카롱', 'category': '제과', 'aliases': [], 'imageUrl': None, 'symptoms': []}]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'menus.json'
+            path.write_text(json.dumps(seed, ensure_ascii=False), encoding='utf-8')
+            load(path=path)
+        self.assertEqual(Menu.objects.count(), 1 + 19)
+        self.assertEqual(Menu.objects.get(pk=1).group, '쿠키·구움과자')
+
+    def test_taxonomy_conflict_warns_instead_of_failing(self):
+        """서버가 뜰 때 돌기 때문에, 새 메뉴 번호를 다른 메뉴가 쓰고 있으면 멈추지 않고 건너뛴다"""
+        Menu.objects.create(pk=23, name='관리자가 만든 메뉴', category=Menu.Category.PASTRY)
+        err = StringIO()
+        call_command('load_menus', stdout=StringIO(), stderr=err)
+        self.assertIn('23번은 이미 다른 메뉴', err.getvalue())
+        self.assertFalse(Menu.objects.filter(name='버터쿠키').exists())
+        self.assertEqual(Menu.objects.get(pk=23).name, '관리자가 만든 메뉴')
+
+    def test_missing_taxonomy_file(self):
+        with self.assertRaises(CommandError):
+            load(taxonomy=Path('/nonexistent/menu_taxonomy.json'))
 
     def test_missing_file(self):
         with self.assertRaises(CommandError):
@@ -105,7 +148,7 @@ class MenuListApiTests(TestCase):
         res = client.get(reverse('bakings:menu-list'))
         self.assertEqual(res.status_code, 200)
         self.assertEqual([m['name'] for m in res.data], ['마카롱', '식빵'])
-        self.assertEqual(set(res.data[0]), {'menuId', 'name', 'category', 'imageUrl'})
+        self.assertEqual(set(res.data[0]), {'menuId', 'name', 'category', 'group', 'imageUrl'})
         self.assertEqual(res.data[1]['imageUrl'], '')
 
 

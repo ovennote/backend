@@ -88,6 +88,8 @@ class FeedQuerySerializer(serializers.Serializer):
     sort = serializers.ChoiceField(choices=FEED_SORTS, default='latest', required=False)
     # 대분류(OVENOTE-166): 메뉴를 고르지 않고 제과·제빵만 골라도 그 분류의 기록만
     category = serializers.ChoiceField(choices=Menu.Category.choices, required=False)
+    # 중분류(OVENOTE-172): 쿠키·구움과자, 식사빵… 대분류와 같이 오면 둘 다 맞아야 한다
+    group = serializers.CharField(required=False, allow_blank=True, max_length=30)
     menuId = serializers.IntegerField(min_value=1, required=False)
     symptomIds = serializers.CharField(required=False, allow_blank=True)
     q = serializers.CharField(required=False, allow_blank=True, max_length=50)

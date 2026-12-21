@@ -5,20 +5,26 @@ from django.db.models import Q
 
 
 class Menu(models.Model):
-    """메뉴 (마카롱, 식빵, 쿠키…). 팀 시드 22개 — ERD 수정안 4. Menu"""
+    """메뉴 (마카롱, 식빵, 쿠키…). 팀 시드 22개 — ERD 수정안 4. Menu
+    OVENOTE-172: 분류표(data/seed/menu_taxonomy.json)로 대분류(category) › 중분류(group) › 메뉴, 41개."""
 
     class Category(models.TextChoices):
         PASTRY = '제과', '제과'
         BREAD = '제빵', '제빵'
+        OTHER = '기타', '기타'
 
     name = models.CharField('이름', max_length=30, unique=True)
     category = models.CharField('분류', max_length=10, choices=Category.choices)
+    # 중분류 (쿠키·구움과자, 식사빵…). 분류표에 없는 메뉴(관리자가 직접 만든 것)는 빈 값
+    group = models.CharField('중분류', max_length=30, blank=True, default='')
+    # 분류표 순서 (대분류 → 중분류 → 메뉴). 화면의 필터·토글 목록이 이 순서를 따른다
+    sort_order = models.PositiveIntegerField('순서', default=0)
     # YouTube 레시피 메뉴 매칭·검색용 별칭 (예: 마카롱 → 꼬끄)
     aliases = models.JSONField('별칭', default=list, blank=True)
     image_url = models.URLField('이미지 URL', blank=True)
 
     class Meta:
-        ordering = ['id']
+        ordering = ['sort_order', 'id']
         verbose_name = '메뉴'
         verbose_name_plural = '메뉴'
 

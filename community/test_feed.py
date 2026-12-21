@@ -156,6 +156,25 @@ class FeedTests(FeedFixture):
         self.assertEqual(self.ids(self.client.get(FEED_URL, {'category': '제빵', 'menuId': self.macaron.id})), [])
         self.assertEqual(self.client.get(FEED_URL, {'category': '케이크'}).status_code, 400)
 
+    def test_group_filter(self):
+        """중분류 (OVENOTE-172)"""
+        Menu.objects.filter(pk__in=[self.cookie.pk, self.macaron.pk]).update(group='쿠키·구움과자')
+        cake = Menu.objects.create(name='제누와즈', category='제과', group='스펀지·버터 케이크')
+        g1 = self.version(self.page(self.other, cake, '제누와즈 연습'), 1, minutes=50)
+        cookies = self.ids(self.client.get(FEED_URL, {'group': '쿠키·구움과자'}))
+        self.assertIn(self.m1.id, cookies)
+        self.assertNotIn(g1.id, cookies)
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'group': '스펀지·버터 케이크'})), [g1.id])
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'category': '제빵', 'group': '스펀지·버터 케이크'})), [])
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'group': '없는 중분류'})), [])
+        # 빈 값은 필터 없음
+        self.assertIn(g1.id, self.ids(self.client.get(FEED_URL, {'group': ''})))
+
+    def test_other_category(self):
+        etc = Menu.objects.create(name='기타', category='기타', group='기타')
+        e1 = self.version(self.page(self.other, etc, '약과 만들기'), 1, minutes=50)
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'category': '기타'})), [e1.id])
+
     def test_symptom_filter_matches_any_without_duplicates(self):
         response = self.client.get(FEED_URL, {'symptomIds': f'{self.spread.id},{self.hard.id}'})
         self.assertEqual(self.ids(response), [self.c3.id])

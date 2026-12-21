@@ -73,7 +73,9 @@ class Command(BaseCommand):
         menus = {m.id: m for m in Menu.objects.all()}
         if not menus:
             raise CommandError('메뉴가 비어 있습니다. 먼저 `python manage.py load_menus`를 실행해 주세요.')
-        menu_by_name = {m.name: m for m in menus.values()}
+        # TheMealDB·YouTube 가공 파일의 '기타'는 '우리 메뉴에 없음'이라는 뜻이라 메뉴 없이 둔다.
+        # 분류표(OVENOTE-172)에 생긴 '기타' 메뉴에 붙이면 다른 메뉴 페이지에서 고를 수 없게 된다
+        menu_by_name = {m.name: m for m in menus.values() if m.category != Menu.Category.OTHER}
 
         counts = {}
 
