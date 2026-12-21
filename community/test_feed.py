@@ -145,6 +145,17 @@ class FeedTests(FeedFixture):
         response = self.client.get(FEED_URL, {'menuId': self.macaron.id})
         self.assertEqual(self.ids(response), [self.m1.id])
 
+    def test_category_filter(self):
+        bread = Menu.objects.create(name='식빵', category='제빵')
+        b1 = self.version(self.page(self.other, bread, '식빵 연습'), 1, minutes=50)
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'category': '제빵'})), [b1.id])
+        pastry = self.ids(self.client.get(FEED_URL, {'category': '제과'}))
+        self.assertNotIn(b1.id, pastry)
+        self.assertIn(self.m1.id, pastry)
+        # 메뉴와 함께 오면 둘 다 맞아야 한다 (화면은 메뉴의 분류를 같이 보낸다)
+        self.assertEqual(self.ids(self.client.get(FEED_URL, {'category': '제빵', 'menuId': self.macaron.id})), [])
+        self.assertEqual(self.client.get(FEED_URL, {'category': '케이크'}).status_code, 400)
+
     def test_symptom_filter_matches_any_without_duplicates(self):
         response = self.client.get(FEED_URL, {'symptomIds': f'{self.spread.id},{self.hard.id}'})
         self.assertEqual(self.ids(response), [self.c3.id])

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from accounts.serializers import UserSummarySerializer
+from bakings.models import Menu
 from bakings.serializers import MenuBriefSerializer
 
 RECIPE_BOOK_TABS = ['completed', 'bookmarks']
@@ -85,6 +86,8 @@ MAX_SYMPTOM_FILTERS = 30
 class FeedQuerySerializer(serializers.Serializer):
     type = serializers.ChoiceField(choices=FEED_TYPES, default='all', required=False)
     sort = serializers.ChoiceField(choices=FEED_SORTS, default='latest', required=False)
+    # 대분류(OVENOTE-166): 메뉴를 고르지 않고 제과·제빵만 골라도 그 분류의 기록만
+    category = serializers.ChoiceField(choices=Menu.Category.choices, required=False)
     menuId = serializers.IntegerField(min_value=1, required=False)
     symptomIds = serializers.CharField(required=False, allow_blank=True)
     q = serializers.CharField(required=False, allow_blank=True, max_length=50)
