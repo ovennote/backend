@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.serializers import ErrorSerializer
-from ai.models import AIAnalysis
+from ai.models import AIAnalysis, ChatSession
 from bakings.models import BakingPage, Version
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
@@ -20,6 +20,8 @@ from community.recipe_book import version_changes
 
 from .aggregates import ingredient_changes, month_starts
 from .serializers import DashboardQuerySerializer, DashboardSerializer
+
+SAVED_CHAT_LIMIT = 3  # 대시보드에 보여 줄 저장한 대화 수. 전체는 GET /chat/sessions/?saved=true
 
 
 def _menu(page):
@@ -84,7 +86,24 @@ class DashboardView(APIView):
             ],
             'focus': self._focus(focus_page) if focus_page else None,
             'recentVersion': self._recent_version(user, request),
+            **self._saved_chats(user),
         })
+
+    @staticmethod
+    def _saved_chats(user):
+        """저장한 몽실이 대화 (OVENOTE-161). 최근 저장한 3개 + 전체 수."""
+        saved = ChatSession.objects.filter(user=user, saved_at__isnull=False)
+        recent = saved.annotate(message_count=Count('messages')).order_by('-saved_at', '-id')[:SAVED_CHAT_LIMIT]
+        return {
+            'savedChats': [
+                {
+                    'sessionId': s.pk, 'title': s.title, 'summary': s.summary, 'versionId': s.version_id,
+                    'messageCount': s.message_count, 'savedAt': s.saved_at,
+                }
+                for s in recent
+            ],
+            'savedChatCount': saved.count(),
+        }
 
     @staticmethod
     def _recent_version(user, request):
