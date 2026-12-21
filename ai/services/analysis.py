@@ -51,8 +51,8 @@ def build_version_info(version) -> str:
         lines.append("과정:")
         lines += [f"  {n}. {step}" for n, step in enumerate(version.steps, start=1)]
     lines.append(f"굽기: {version.oven_temp}℃ (오븐 설정 온도), {version.bake_minutes}분")
-    if version.rest_minutes:
-        lines.append(f"{version.rest_type or '휴지'}: {version.rest_minutes}분")
+    if version.rest_minutes is not None:  # v9.4: 0분도 적는다. 빠지면 AI가 "휴지를 안 했다"를 볼 수 없다
+        lines.append(f"{version.rest_type or '휴지'}: {version.rest_minutes}분" + ("" if version.rest_minutes else " (안 함)"))
     lines += environment_lines(version)
     goal = version.goal or version.page.goal
     if goal:
@@ -65,6 +65,18 @@ def build_version_info(version) -> str:
     if version.additional_info:
         lines.append(f"추가 정보: {version.additional_info}")
     return "\n".join(lines)
+
+
+def user_words(version) -> list[str]:
+    """사용자가 증상 설명·추가 정보에 직접 적은 문장들 (v9.4). 주문서에 따로 뽑아 AI가 먼저 보게 한다.
+    왜: 시험에서 "반죽을 바로 구웠더니", "밀랍을 두껍게 바른 것 같아요"라고 적었는데도 다른 원인을 골랐다."""
+    text = f"{version.symptom_text or ''}\n{version.additional_info or ''}"
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n", text) if s.strip()]
+
+
+def tag_values(version, field: str) -> list[str]:
+    """고른 증상 태그들의 원인(causes) 또는 개선법(fixes)을 겹치지 않게 모은다 (v9.4)."""
+    return list(dict.fromkeys(v for tag in version.symptoms.all() for v in getattr(tag, field) or []))
 
 
 def get_oven_offset(user) -> int:
@@ -230,10 +242,15 @@ def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) ->
     odd = unusual_ingredients(version)
     odd_part = (f"[재료 확인]\n이 메뉴 기본 레시피에 없는 재료: {', '.join(odd)}\n\n" if odd else "")
     refs = "\n".join(f"- {k}" for k in knowledge) or "- 관련 자료 없음"
+    words = user_words(version)
+    words_part = "[사용자가 직접 적은 말]\n" + "\n".join(f"- {w}" for w in words) + "\n\n" if words else ""
+    guesses = [f"사용자 짐작: {w}" for w in words if re.search(r"것 같|때문|탓|그런가", w)]
+    causes = guesses + tag_values(version, "causes")  # 지시문만으로는 AI가 사용자 짐작을 후보에 안 넣었다
+    causes_part = "[원인 후보]\n" + "\n".join(f"- {c}" for c in causes) + "\n\n" if causes else ""
     return (
         f"[버전 정보]\n{build_version_info(version)}\n\n"
         f"[오븐 보정값]\n{offset:+d}℃ (설정 {version.oven_temp}℃ → 실제 약 {real}℃)\n\n"
-        f"{diff_part}{odd_part}{photos}"
+        f"{words_part}{diff_part}{odd_part}{photos}{causes_part}"
         f"[참고자료]\n{refs}"
     )
 
@@ -293,8 +310,8 @@ def parse_analysis_result(data: dict) -> dict:
 # 문장 속 낱말로 변수를 짐작하는 표. AI가 붙인 변수 이름이 문장과 다를 때를 잡으려고 쓴다
 VARIABLE_KEYWORDS = {
     "굽기 온도": ("굽기 온도", "굽는 온도", "오븐 온도", "오븐 설정", "오븐이 뜨거", "오븐이 약", "온도가 높", "온도가 낮",
-               "온도를 올", "온도를 높", "윗불", "아랫불", "과열", "갈색", "탔", "타서", "색이 진", "열이 강"),
-    "굽기 시간": ("굽기 시간", "굽는 시간", "덜 구", "오래 구", "너무 구", "과하게 구"),
+               "온도를 올", "온도를 높", "윗불", "아랫불", "과열", "고온", "갈색", "탔", "타서", "색이 진", "열이 강"),
+    "굽기 시간": ("굽기 시간", "굽는 시간", "덜 구", "오래 구", "너무 구", "과하게 구", "더 굽"),
     "건조·휴지·발효": ("건조", "휴지", "발효", "숙성", "말리"),
     "재료·배합": ("배합", "비율", "분량", "설탕", "버터", "밀가루", "아몬드", "달걀", "계란", "우유", "이스트",
                "베이킹파우더", "재료"),
@@ -379,16 +396,97 @@ def check_near_success(version, items: list[dict]) -> tuple[list[dict], list[dic
     return kept, dropped
 
 
-def fallback_improvement(cause: str, cause_variable: str, knowledge: list[str]) -> str | None:
+# 서로 반대되는 말. 제안이 태그 개선법과 반대 방향인지 볼 때 쓴다 (v9.4)
+OPPOSITES = [
+    (("올리", "올려", "높여", "늘리", "늘려", "늘림", "길게", "연장", "오래"),
+     ("낮추", "낮춰", "줄이", "줄여", "짧게", "단축")),
+    (("단단", "꼿꼿", "뻣뻣"), ("휘는", "부드럽", "무르")),
+    (("차갑", "차가운", "냉장"), ("따뜻", "실온", "녹인")),
+]
+
+
+def _side(text: str, pair: tuple) -> int | None:
+    """글이 반대말 짝 중 어느 쪽인가. 0 또는 1, 둘 다 있거나 없으면 None(판단 안 함).
+    "20분 → 30분"처럼 숫자만 있으면 커졌는지 작아졌는지로 본다."""
+    if pair is OPPOSITES[0] and "→" in text:
+        x, y = (_quantities(part) for part in text.rsplit("→", 1))
+        if x and y and x[-1][2] == y[0][2] and x[-1][0] != y[0][0]:
+            return 0 if y[0][0] > x[-1][0] else 1
+    first, second = (any(w in text for w in words) for words in pair)
+    return None if first == second else (0 if first else 1)
+
+
+def _same_target(change: str, fix: str) -> bool:
+    """같은 것을 바꾸는 말인가. 변수가 같고, 개선법의 낱말(머랭, 온도, 설탕…)이 제안에도 있어야 한다.
+    변수만 보면 "설탕 줄이기" 때문에 "밀가루 늘리기"까지 반대라고 잘못 본다."""
+    words = {re.sub(r"(을|를|은|는|이|가|로|의)$", "", w) for w in re.findall(r"[가-힣]+", fix)}
+    variables = guess_variables(fix)  # "온도 10℃ 낮추기"처럼 변수를 모르면 낱말만 본다
+    return (not variables or bool(guess_variables(change) & variables)) and any(len(w) >= 2 and w in change for w in words)
+
+
+def check_reference_fix(cause: str, items: list[dict], causes: list[str], fixes: list[str]) -> tuple[list[dict], list[dict]]:
+    """제안이 증상 태그의 개선법과 반대이거나, 고른 원인이 아닌 다른 원인을 고치는 것이면 뺀다 (v9.4).
+
+    왜: 시험에서 개선법은 "뿔이 살짝 휘는 단계까지만"인데 "단단한 뿔이 서는 단계까지"라고 거꾸로 말했고,
+    원인은 "버터가 반죽에 흡수됨"인데 제안은 다른 원인인 "버터 양 적음"을 고치는 것이었다.
+    같은 방향의 개선법이 하나라도 있으면 남긴다. 돌려주는 것: (남길 항목, 뺀 항목)
+    """
+    want = set(_plain(cause))
+    chosen = max(causes, key=lambda c: len(set(_plain(c)) & want) / max(len(set(_plain(c))), 1), default=None)
+    kept, dropped = [], []
+    for item in items:
+        change = item["change"]
+        same = [f for f in fixes if _same_target(change, f)]
+        opposite = False
+        for pair in OPPOSITES:
+            sides = {_side(f, pair) for f in same} - {None}
+            side = _side(change, pair)
+            opposite = opposite or (side is not None and bool(sides) and side not in sides)
+        other_cause = any(c != chosen and _plain(c) in _plain(change) for c in causes)
+        (dropped if opposite or other_cause else kept).append(item)
+    return kept, dropped
+
+
+def same_unit(change: str) -> str:
+    """"1440분 → 48시간"처럼 화살표 앞뒤 단위가 다르면 뒤쪽 단위로 맞춘다 → "24시간 → 48시간" (v9.4)."""
+    if change.count("→") != 1:
+        return change
+    left, right = change.split("→")
+    x = re.search(r"(\d+)\s*(분|시간)(?!.*\d)", left)
+    y = re.search(r"\d+\s*(분|시간)", right)
+    if not x or not y or x[2] == y[1] or len(re.findall(r"\d+", left)) != 1:
+        return change
+    minutes = int(x[1]) * (60 if x[2] == "시간" else 1)
+    if y[1] == "시간" and minutes % 60:
+        return change  # 90분처럼 시간으로 딱 떨어지지 않으면 그대로 둔다
+    value = minutes // 60 if y[1] == "시간" else minutes
+    return f"{left[:x.start()]}{value}{y[1]}{left[x.end():]}→{right}"
+
+
+def with_label(change: str, variable: str, version) -> str:
+    """"0분 → 30분"처럼 숫자로 시작하면 무엇을 바꾸는지 앞에 붙인다 → "휴지 시간 0분 → 30분" (v9.4)."""
+    variable = canonical_variable(variable)
+    if not re.match(r"\d", change) or not variable:
+        return change
+    label = f"{version.rest_type or '휴지'} 시간" if variable == "건조·휴지·발효" else variable
+    return f"{label} {change}"
+
+
+def fallback_improvement(cause: str, cause_variable: str, knowledge: list[str], fixes: list[str] | None = None) -> str | None:
     """검문소에서 제안이 다 빠졌을 때, 참고자료의 "개선 방법:" 칸에서 원인 변수에 맞는 한 조각을 그대로 가져온다.
 
     왜: 실제 시험에서 원인("건조가 부족했어요")과 맞는 제안("건조 30분 → 40분")이 참고자료에 숫자가 없어서 빠지고
     원인만 남았다. 숫자를 지어내지 않으면서도 할 일을 보여 주려고, 자료에 적힌 개선 방법(예: "겉이 손에 묻지 않을
     때까지 건조")을 쓴다. 자료 문장이라 근거 문제가 없다. 맞는 조각이 없으면 None(원인만).
+    v9.4: 고른 증상 태그의 개선법(fixes)을 먼저 보고, 없으면 다른 참고자료를 본다.
     """
     allowed = allowed_variables(cause, cause_variable)
     if not allowed:
         return None
+    if fixes:
+        found = fallback_improvement(cause, cause_variable, ["개선 방법: " + "; ".join(fixes)])
+        if found:
+            return found
     want = set(_plain(cause))
     best, best_score = None, -1
     for doc in knowledge:
@@ -452,7 +550,10 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
       개선 0개는 지시서 규칙 8번과 parse_analysis_result(개선 0~2개)가 원래 허용하는 모양이다.
     돌려주는 것: (남길 줄, 뺀 줄)
     """
-    evidence = _quantities("\n".join(knowledge))
+    text = "\n".join(knowledge)
+    evidence = _quantities(text)
+    # v9.4: "시간을 1~2분 늘림"처럼 시간을 바꾸는 폭이 적혀 있으면 "14분 → 16분"의 근거로 본다
+    widths = [_quantities(w)[0] for w in re.findall(r"\d+(?:\s*[~∼\-]\s*\d+)?\s*분\s*(?:늘|줄|연장|단축)", text)]
 
     kept, dropped = [], []
     for line in improvements:
@@ -465,6 +566,7 @@ def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> 
         x = left_values[-1][0] if left_values else None
         ok = all(
             _supported(y, unit, x, evidence)
+            or (unit == "분" and x is not None and any(low <= abs(y - x) <= high for low, high, _ in widths))
             for low, high, unit in _quantities(right) for y in (low, high)
         )
         (kept if ok else dropped).append(line)
@@ -511,18 +613,22 @@ def analyze_version(version) -> dict:
         # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
         items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
         items, too_big = check_near_success(version, items)  # 검문소 1.5 (v9): 거의 성공이면 큰 변경 빼기
+        fixes = tag_values(version, "fixes")
+        items, against = check_reference_fix(result["cause"], items, tag_values(version, "causes"), fixes)  # v9.4
         numbers_ok, no_evidence = [], []
         for item in items:  # v9.1: 직전 버전 값도 근거, v9.2: 같은 변수 값만
             variable = canonical_variable(item["variable"]) or canonical_variable(result["cause_variable"])
             ok, bad = check_improvement_numbers([item["change"]], knowledge + previous_evidence(version, variable))
             numbers_ok += ok
             no_evidence += bad
-        result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
+        result["improvement_items"] = [
+            {**i, "change": with_label(same_unit(i["change"]), i["variable"] or result["cause_variable"], version)}
+            for i in items if i["change"] in numbers_ok]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
-        dropped = [i["change"] for i in off_cause + too_big] + no_evidence
+        dropped = [i["change"] for i in off_cause + too_big + against] + no_evidence
         if dropped and not result["improvements"]:
             # 검문소 3 (v8.1): 다 빠졌으면 참고자료의 개선 방법 중 원인 변수에 맞는 한 조각으로 채운다
-            fallback = fallback_improvement(result["cause"], result["cause_variable"], knowledge)
+            fallback = fallback_improvement(result["cause"], result["cause_variable"], knowledge, fixes)
             if fallback:
                 result["improvements"] = [fallback]
                 result["improvement_items"] = [{"variable": "", "change": fallback, "reason": "참고자료의 개선 방법"}]

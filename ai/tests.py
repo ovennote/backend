@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.3')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.4')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -1028,3 +1028,67 @@ class AnalysisV92Tests(MacaronVersionMixin, TestCase):
                   'improvements': [{'variable': '굽기 시간', 'change': '굽기 시간 14분 → 30분', 'reason': '-'}]}
         result = self.run_with(answer, photos=0, knowledge=('자료에 숫자 없음',), version=v2)
         self.assertEqual(result['dropped_improvements'], ['굽기 시간 14분 → 30분'])
+
+
+class AnalysisV94Tests(MacaronVersionMixin, TestCase):
+    """시연 데이터 10개 시험(12/21)에서 틀린 답을 고친 것 (v9.4)."""
+
+    def item(self, change, variable=''):
+        return {'variable': variable, 'change': change, 'reason': ''}
+
+    def test_zero_rest_is_written(self):
+        self.version.rest_type, self.version.rest_minutes = '휴지', 0
+        self.assertIn('휴지: 0분 (안 함)', build_analysis_input(self.version, []))
+        self.version.rest_minutes = None  # 안 적은 것은 0분이 아니다
+        self.assertNotIn('안 함', build_analysis_input(self.version, []))
+
+    def test_user_words_and_causes_in_input(self):
+        self.version.symptom_text = '바닥이 하얘요. 밀랍을 두껍게 바른 것 같아요.'
+        self.version.additional_info = '바로 구웠어요'
+        self.tag.causes = ['건조 부족', '온도 낮음']
+        self.tag.save()
+        text = build_analysis_input(self.version, [])
+        self.assertIn('[사용자가 직접 적은 말]\n- 바닥이 하얘요.\n- 밀랍을 두껍게 바른 것 같아요.\n- 바로 구웠어요', text)
+        self.assertIn('[원인 후보]\n- 사용자 짐작: 밀랍을 두껍게 바른 것 같아요.\n- 건조 부족\n- 온도 낮음', text)
+
+    def test_opposite_fix_is_dropped(self):
+        from ai.services.analysis import check_reference_fix
+        fixes = ['머랭은 뿔이 살짝 휘는 단계까지만', '설탕 10~15% 줄이기', '온도 10℃ 낮추기']
+        bad = [self.item('머랭을 단단한 뿔이 서는 단계까지만 휘핑하세요'), self.item('설탕 80g → 100g'),
+               self.item('굽기 온도 150℃ → 160℃')]
+        good = [self.item('머랭은 뿔이 휘는 정도까지만 치세요'), self.item('밀가루 20g 늘리기'),
+                self.item('굽기 온도 150℃ → 140℃')]
+        self.assertEqual(check_reference_fix('원인', bad + good, [], fixes), (good, bad))
+
+    def test_fix_for_other_cause_is_dropped(self):
+        from ai.services.analysis import check_reference_fix
+        causes = ['버터가 반죽에 흡수됨', '버터 양 적음']
+        items = [self.item('버터 양 적음 → 10g 내외로 조정하세요'), self.item('차가운 버터를 쓰세요')]
+        kept, dropped = check_reference_fix('버터가 반죽에 흡수되어 동굴이 없어요', items, causes, [])
+        self.assertEqual((kept, dropped), (items[1:], items[:1]))
+        self.assertEqual(check_reference_fix('버터 양이 적었어요', items[:1], causes, []), (items[:1], []))
+
+    def test_fallback_uses_tag_fixes(self):
+        from ai.services.analysis import fallback_improvement
+        fixes = ['반죽 휴지 24시간 이상', '초반 고온에서 굽고 온도 낮추기']
+        self.assertEqual(fallback_improvement('초기 온도가 낮았어요', '굽기 온도', [], fixes), fixes[1])
+
+    def test_label_is_added_to_bare_numbers(self):
+        from ai.services.analysis import with_label
+        self.version.rest_type = '휴지'
+        self.assertEqual(with_label('0분 → 30분', '휴지', self.version), '휴지 시간 0분 → 30분')
+        self.assertEqual(with_label('230℃ → 220℃', '굽기 온도', self.version), '굽기 온도 230℃ → 220℃')
+        self.assertEqual(with_label('건조 30분 → 50분', '건조', self.version), '건조 30분 → 50분')
+
+    def test_minutes_width_is_evidence(self):
+        from ai.services.analysis import check_improvement_numbers
+        refs = ['개선 방법: 온도를 낮추고 시간을 1~2분 늘림; 성형 후 냉장 10분']
+        kept, dropped = check_improvement_numbers(['굽기 시간 14분 → 16분', '굽기 시간 14분 → 24분'], refs)
+        self.assertEqual((kept, dropped), (['굽기 시간 14분 → 16분'], ['굽기 시간 14분 → 24분']))
+
+    def test_same_unit(self):
+        from ai.services.analysis import same_unit
+        self.assertEqual(same_unit('휴지 1440분 → 48시간'), '휴지 24시간 → 48시간')
+        self.assertEqual(same_unit('휴지 1시간 → 90분'), '휴지 60분 → 90분')
+        for same in ['휴지 90분 → 2시간', '건조 30분 → 50분', '1시간 30분 → 2시간', '굽기 온도 150℃ → 140℃']:
+            self.assertEqual(same_unit(same), same)
