@@ -171,9 +171,14 @@ def unusual_ingredients(version) -> list[str]:
     return odd
 
 
+def menu_symptoms(version) -> list[tuple[str, str]]:
+    """이 메뉴의 실패 증상 태그 (이름, 설명) 전부. AI가 사진에서 본 증상을 이 이름으로 고르게 한다 (v9.2).
+    v9.3: 설명(생김새)도 같이 준다. 이름만 주니 시험에서 윗면이 갈라진 사진을 보고 '피에 없음', '속 빔'을 골랐다."""
+    return list(version.page.menu.symptoms.values_list("name", "description"))
+
+
 def menu_symptom_names(version) -> list[str]:
-    """이 메뉴의 실패 증상 태그 이름 전부. AI가 사진에서 본 증상을 이 이름으로 고르게 한다 (v9.2)."""
-    return list(version.page.menu.symptoms.values_list("name", flat=True))
+    return [name for name, _ in menu_symptoms(version)]
 
 
 def read_photo_symptoms(data: dict, version) -> list[str]:
@@ -206,6 +211,8 @@ def add_photo_symptoms(cause: str, photo_symptoms: list[str]) -> str:
     if not missing:
         return cause
     listed = ", ".join(f"'{s}'" for s in missing)
+    if cause and cause[-1] not in ".!?。":
+        cause += "."  # v9.3: 시험에서 "치우쳤어요 사진에서는…"처럼 마침표 없이 붙었다
     return f"{cause} 사진에서는 태그에 없는 {listed}도 보여요."
 
 
@@ -213,8 +220,10 @@ def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) ->
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
     real = version.oven_temp + offset
+    symptom_list = "\n".join(f"- {name}: {desc}" for name, desc in menu_symptoms(version))
     photos = (f"[사진]\n{photo_count}장 첨부. 태그와 상관없이 사진에 보이는 증상을 먼저 모두 찾아 photo_symptoms에 적어.\n"
-              f"이 메뉴의 증상 이름: {', '.join(menu_symptom_names(version))}\n\n"
+              "사진에서 눈으로 확실히 보이는 것만 골라. 속 빔처럼 잘라 봐야 아는 증상은 단면이 찍혔을 때만 골라.\n"
+              f"이 메뉴의 증상 이름(이름: 생김새):\n{symptom_list}\n\n"
               if photo_count else "")  # 없으면 칸을 아예 뺀다
     diff = previous_diff_lines(version)
     diff_part = "[직전 버전과 달라진 점]\n" + "\n".join(diff) + "\n\n" if diff else ""

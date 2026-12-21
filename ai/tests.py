@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.2')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.3')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -1011,7 +1011,13 @@ class AnalysisV92Tests(MacaronVersionMixin, TestCase):
     def test_input_lists_menu_symptom_names(self):
         text = build_analysis_input(self.version, [], photo_count=2)
         self.assertIn('photo_symptoms', text)
-        self.assertIn('이 메뉴의 증상 이름: 피에 없음, 윗면 갈라짐, 기울어짐', text)
+        self.assertIn('- 윗면 갈라짐: 윗면이 갈라짐', text)  # 이름과 생김새를 같이 준다 (v9.3)
+        self.assertIn('- 기울어짐: 피에가 한쪽으로 쏠림', text)
+
+    def test_period_before_photo_sentence(self):
+        from ai.services.analysis import add_photo_symptoms
+        self.assertEqual(add_photo_symptoms('열이 치우쳤어요', ['윗면 갈라짐']),
+                         "열이 치우쳤어요. 사진에서는 태그에 없는 '윗면 갈라짐'도 보여요.")
 
     def test_previous_rest_minutes_do_not_support_bake_time(self):
         """직전 건조 30→60분 기록이 '굽기 시간 14분 → 30분'의 근거가 되면 안 된다."""
