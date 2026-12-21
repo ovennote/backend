@@ -254,7 +254,7 @@ def _count_of(model):
     return Coalesce(Subquery(rows.values('n')[:1], output_field=IntegerField()), Value(0))
 
 
-def feed_queryset(user, *, scope='all', menu_id=None, symptom_ids=None, q='', sort='latest'):
+def feed_queryset(user, *, scope='all', category=None, menu_id=None, symptom_ids=None, q='', sort='latest'):
     """보는 사람 기준 피드. 남의 공개 버전만, 내 글은 빼고(Figma "다른 오븐의 작은 시도들")."""
     qs = Version.objects.filter(is_public=True)
     if user.is_authenticated:
@@ -262,6 +262,8 @@ def feed_queryset(user, *, scope='all', menu_id=None, symptom_ids=None, q='', so
     if scope == 'following':
         # 내가 팔로우한 사람의 공개 버전만 (OVENOTE-49)
         qs = qs.filter(page__user__in=Follow.objects.filter(follower=user).values('following'))
+    if category:
+        qs = qs.filter(page__menu__category=category)
     if menu_id:
         qs = qs.filter(page__menu_id=menu_id)
     if symptom_ids:
@@ -346,6 +348,8 @@ class FeedView(APIView):
                              description='all: 전체(기본) / following: 팔로우한 사람만 (로그인 필요)'),
             OpenApiParameter('sort', str, enum=['latest', 'popular'], required=False,
                              description='latest: 최신순(기본) / popular: 하트 많은 순'),
+            OpenApiParameter('category', str, enum=['제과', '제빵'], required=False,
+                             description='대분류. 메뉴를 고르지 않아도 그 분류의 기록만 (OVENOTE-166)'),
             OpenApiParameter('menuId', int, required=False),
             OpenApiParameter('symptomIds', str, required=False, description='증상 태그 id 쉼표 구분. 하나라도 있으면 포함'),
             OpenApiParameter('q', str, required=False, description='페이지 제목·메뉴·증상 태그·증상 설명 검색 (50자)'),
@@ -363,7 +367,7 @@ class FeedView(APIView):
             return Response(AUTH_REQUIRED, status=status.HTTP_401_UNAUTHORIZED)
 
         source = feed_queryset(
-            request.user, scope=data['type'], menu_id=data.get('menuId'),
+            request.user, scope=data['type'], category=data.get('category'), menu_id=data.get('menuId'),
             symptom_ids=data.get('symptomIds'), q=data.get('q', ''), sort=data['sort'],
         )
         paginator = ListPagination()
