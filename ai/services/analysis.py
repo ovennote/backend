@@ -122,16 +122,21 @@ def _big_rest_change(prev, version) -> bool:
     return abs(b - a) / a >= BIG_REST_RATIO
 
 
-def previous_evidence(version) -> list[str]:
+def previous_evidence(version, variable: str = "") -> list[str]:
     """직전 버전 값도 숫자 근거로 쓴다 (v9.1). 예: ver4 150℃ → ver5 170℃로 올려서 탔으면 "170℃ → 160℃"는
-    참고자료에 160이 없어도 두 기록 사이 값이라 근거가 있다. 두 버전 사이 범위("150~170℃")로 넘긴다."""
+    참고자료에 160이 없어도 두 기록 사이 값이라 근거가 있다. 두 버전 사이 범위("150~170℃")로 넘긴다.
+    v9.2: variable을 주면 그 변수의 값만 근거로 쓴다. 굽기 시간과 건조 시간은 둘 다 "분"이라,
+    안 그러면 건조 30분 기록이 "굽기 14분 → 30분"의 근거로 잘못 통과한다."""
     prev = previous_version(version)
     if prev is None:
         return []
+    rows = [("굽기 온도", prev.oven_temp, version.oven_temp, "℃"),
+            ("굽기 시간", prev.bake_minutes, version.bake_minutes, "분"),
+            ("건조·휴지·발효", prev.rest_minutes, version.rest_minutes, "분")]
     out = []
-    for before, after, unit in [(prev.oven_temp, version.oven_temp, "℃"),
-                                (prev.bake_minutes, version.bake_minutes, "분"),
-                                (prev.rest_minutes, version.rest_minutes, "분")]:
+    for name, before, after, unit in rows:
+        if variable and name != variable:
+            continue
         if before and after and before != after:
             low, high = sorted((before, after))
             out.append(f"직전 버전 기록 {low}~{high}{unit}")
@@ -166,11 +171,50 @@ def unusual_ingredients(version) -> list[str]:
     return odd
 
 
+def menu_symptom_names(version) -> list[str]:
+    """이 메뉴의 실패 증상 태그 이름 전부. AI가 사진에서 본 증상을 이 이름으로 고르게 한다 (v9.2)."""
+    return list(version.page.menu.symptoms.values_list("name", flat=True))
+
+
+def read_photo_symptoms(data: dict, version) -> list[str]:
+    """AI 답의 photo_symptoms 중 이 메뉴의 증상 이름과 맞는 것만, 사용자가 태그로 이미 고른 건 빼고 (v9.2).
+
+    왜: 시험(12/21)에서 사진은 윗면이 갈라졌는데 태그가 '기울어짐'뿐이라, AI가 사진을 받고도 답에 갈라짐을 안 적었다.
+    그래서 사진에서 본 증상을 따로 칸으로 받고, 코드가 원인 문장에 붙인다.
+    메뉴 증상 이름에 없는 말은 버린다(지어낸 증상을 막고, 이름을 화면과 똑같이 맞추려고).
+    태그와 사진이 충돌할 때(태그엔 있는데 사진엔 안 보임)는 글이 우선이라 여기서 할 일이 없다. 태그는 그대로 분석된다."""
+    raw = data.get("photo_symptoms")
+    if not isinstance(raw, list):
+        return []
+    names = {_plain(n): n for n in menu_symptom_names(version)}
+    chosen = {_plain(t.name) for t in version.symptoms.all()}
+    out = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        key = _plain(item)
+        match = names.get(key) or next(
+            (n for k, n in names.items() if k and (k in key or all(w in item for w in n.split()))), None)
+        if match and _plain(match) not in chosen and match not in out:
+            out.append(match)
+    return out[:2]
+
+
+def add_photo_symptoms(cause: str, photo_symptoms: list[str]) -> str:
+    """원인 문장에 사진에서만 보인 증상을 한 문장 덧붙인다. 이미 문장에 있으면 그대로 (v9.2)."""
+    missing = [s for s in photo_symptoms if _plain(s) not in _plain(cause)]
+    if not missing:
+        return cause
+    listed = ", ".join(f"'{s}'" for s in missing)
+    return f"{cause} 사진에서는 태그에 없는 {listed}도 보여요."
+
+
 def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) -> str:
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
     real = version.oven_temp + offset
-    photos = (f"[사진]\n{photo_count}장 첨부. 태그와 상관없이 사진에 보이는 증상을 먼저 모두 찾아.\n\n"
+    photos = (f"[사진]\n{photo_count}장 첨부. 태그와 상관없이 사진에 보이는 증상을 먼저 모두 찾아 photo_symptoms에 적어.\n"
+              f"이 메뉴의 증상 이름: {', '.join(menu_symptom_names(version))}\n\n"
               if photo_count else "")  # 없으면 칸을 아예 뺀다
     diff = previous_diff_lines(version)
     diff_part = "[직전 버전과 달라진 점]\n" + "\n".join(diff) + "\n\n" if diff else ""
@@ -452,13 +496,18 @@ def analyze_version(version) -> dict:
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
     clues = drop_tag_clues(clues, [t.name for t in version.symptoms.all()])
+    photo_symptoms = read_photo_symptoms(data, version) if images else []
     dropped = []
     if result["type"] == "result":
         # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
         items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
         items, too_big = check_near_success(version, items)  # 검문소 1.5 (v9): 거의 성공이면 큰 변경 빼기
-        numbers_ok, no_evidence = check_improvement_numbers(
-            [i["change"] for i in items], knowledge + previous_evidence(version))  # v9.1: 직전 버전 값도 근거
+        numbers_ok, no_evidence = [], []
+        for item in items:  # v9.1: 직전 버전 값도 근거, v9.2: 같은 변수 값만
+            variable = canonical_variable(item["variable"]) or canonical_variable(result["cause_variable"])
+            ok, bad = check_improvement_numbers([item["change"]], knowledge + previous_evidence(version, variable))
+            numbers_ok += ok
+            no_evidence += bad
         result["improvement_items"] = [i for i in items if i["change"] in numbers_ok]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
         dropped = [i["change"] for i in off_cause + too_big] + no_evidence
@@ -468,8 +517,10 @@ def analyze_version(version) -> dict:
             if fallback:
                 result["improvements"] = [fallback]
                 result["improvement_items"] = [{"variable": "", "change": fallback, "reason": "참고자료의 개선 방법"}]
+        # v9.2: 검문소를 다 지난 뒤에 붙인다(증상 낱말이 원인 변수 짐작에 섞이지 않게)
+        result["cause"] = add_photo_symptoms(result["cause"], photo_symptoms)
     return {
-        **result, "clues": clues, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
+        **result, "clues": clues, "photo_symptoms": photo_symptoms, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "photo_ids": [pk for pk, _ in photo_items],
         "model": usage["model"], "prompt_version": PROMPT_VERSION, "usage": usage,
     }
