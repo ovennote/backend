@@ -21,7 +21,8 @@ class MenuSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Menu
-        fields = ['menuId', 'name', 'category', 'imageUrl']
+        # group: 중분류 (OVENOTE-172). 목록은 분류표 순서(대분류 → 중분류 → 메뉴)
+        fields = ['menuId', 'name', 'category', 'group', 'imageUrl']
 
 
 class SymptomSerializer(serializers.ModelSerializer):
