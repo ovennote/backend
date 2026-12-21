@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.1')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.2')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -962,3 +962,63 @@ class RagCleanupTests(TestCase):
         with patch.dict('os.environ', {'CHROMA_DIR': tmp}), patch('ai.services.rag.embed', return_value=[1, 0]):
             hits = rag.search_knowledge('q', k=5, pinned_ids=['p'])
         self.assertEqual(hits, ['고정 시드', '다른 시드1', 'NCS 본문'])  # 다른 시드는 1개만, 깨진 글자는 정리
+
+
+class AnalysisV92Tests(MacaronVersionMixin, TestCase):
+    """배포 사이트 재시험(12/21): 사진엔 윗면 갈라짐이 보이는데 태그가 없으면 답에서 빠졌다 (v9.2)."""
+
+    USAGE = {'model': 'm', 'input_tokens': 1, 'output_tokens': 1}
+
+    def setUp(self):
+        super().setUp()
+        menu = self.version.page.menu
+        SymptomTag.objects.create(menu=menu, name='윗면 갈라짐', description='윗면이 갈라짐')
+        SymptomTag.objects.create(menu=menu, name='기울어짐', description='피에가 한쪽으로 쏠림')
+
+    def run_with(self, answer, photos=2, knowledge=('자료',), version=None):
+        items = [(i, f'data:image/jpeg;base64,{i}') for i in range(photos)]
+        with patch('ai.services.rag.search_knowledge', return_value=list(knowledge)), \
+                patch('ai.services.photos.encode_photo_items', return_value=items), \
+                patch('ai.services.llm.chat_json', return_value=(answer, self.USAGE)):
+            return analyze_version(version or self.version)
+
+    def test_photo_only_symptom_is_added_to_cause(self):
+        answer = {'clues': [], 'photo_symptoms': ['윗면이 갈라짐', '피에 없음', '없는 증상'], 'type': 'result',
+                  'cause': '건조가 부족했어요.', 'cause_variable': '건조·휴지·발효', 'improvements': []}
+        result = self.run_with(answer)
+        self.assertEqual(result['photo_symptoms'], ['윗면 갈라짐'])  # 태그에 있는 '피에 없음'·없는 이름은 뺀다
+        self.assertEqual(result['cause'], "건조가 부족했어요. 사진에서는 태그에 없는 '윗면 갈라짐'도 보여요.")
+
+    def test_none_answer_is_not_a_symptom(self):
+        """AI가 "없음"이나 빈 글자를 쓰면 '피에 없음'으로 잘못 붙이지 않는다."""
+        self.version.symptoms.clear()
+        answer = {'photo_symptoms': ['없음', '', '.'], 'type': 'result',
+                  'cause': '건조가 부족했어요.', 'cause_variable': '건조·휴지·발효', 'improvements': []}
+        self.assertEqual(self.run_with(answer)['cause'], '건조가 부족했어요.')
+
+    def test_already_in_cause_is_not_repeated(self):
+        answer = {'photo_symptoms': ['윗면 갈라짐'], 'type': 'result',
+                  'cause': '건조가 부족해 윗면 갈라짐이 생겼어요.', 'cause_variable': '건조·휴지·발효', 'improvements': []}
+        self.assertEqual(self.run_with(answer)['cause'], '건조가 부족해 윗면 갈라짐이 생겼어요.')
+
+    def test_no_photos_ignores_photo_symptoms(self):
+        answer = {'photo_symptoms': ['윗면 갈라짐'], 'type': 'result',
+                  'cause': '건조가 부족했어요.', 'cause_variable': '건조·휴지·발효', 'improvements': []}
+        result = self.run_with(answer, photos=0)
+        self.assertEqual(result['photo_symptoms'], [])
+        self.assertEqual(result['cause'], '건조가 부족했어요.')
+
+    def test_input_lists_menu_symptom_names(self):
+        text = build_analysis_input(self.version, [], photo_count=2)
+        self.assertIn('photo_symptoms', text)
+        self.assertIn('이 메뉴의 증상 이름: 피에 없음, 윗면 갈라짐, 기울어짐', text)
+
+    def test_previous_rest_minutes_do_not_support_bake_time(self):
+        """직전 건조 30→60분 기록이 '굽기 시간 14분 → 30분'의 근거가 되면 안 된다."""
+        v2 = Version.objects.create(page=self.version.page, version_no=2, ingredients=self.version.ingredients,
+                                    steps=self.version.steps, oven_temp=150, bake_minutes=14, rest_minutes=60,
+                                    rest_type=Version.RestType.DRY, symptom_text='바닥이 탐')
+        answer = {'type': 'result', 'cause': '굽는 시간이 짧았어요', 'cause_variable': '굽기 시간',
+                  'improvements': [{'variable': '굽기 시간', 'change': '굽기 시간 14분 → 30분', 'reason': '-'}]}
+        result = self.run_with(answer, photos=0, knowledge=('자료에 숫자 없음',), version=v2)
+        self.assertEqual(result['dropped_improvements'], ['굽기 시간 14분 → 30분'])
