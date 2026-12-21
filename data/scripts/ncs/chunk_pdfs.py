@@ -43,10 +43,19 @@ def symptom_in(symptom: str, text: str) -> bool:
     return all(w[: max(2, len(w) - 1)] in text for w in words)
 
 
+def clean_chars(text: str) -> str:
+    """PDF 글꼴 기호(사용자 영역 글자), 제어 문자, 대체 문자(U+FFFD)를 지운다. ai/services/rag.clean_text와 같은 규칙."""
+    import unicodedata
+    return "".join(
+        " " if unicodedata.category(ch) in ("Co", "Cs", "Cc", "Cf") or ch == "\ufffd" else ch
+        for ch in text
+    )
+
+
 def clean_page(text: str) -> list[str]:
     lines = []
     for raw in text.splitlines():
-        line = raw.strip()
+        line = re.sub(r"\s{2,}", " ", clean_chars(raw)).strip()
         if not line or re.fullmatch(r"[-\d\s·.]+", line):  # 쪽번호 등
             continue
         lines.append(line)
