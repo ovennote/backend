@@ -134,27 +134,6 @@ def _big_rest_change(prev, version) -> bool:
     return abs(b - a) / a >= BIG_REST_RATIO
 
 
-def previous_evidence(version, variable: str = "") -> list[str]:
-    """직전 버전 값도 숫자 근거로 쓴다 (v9.1). 예: ver4 150℃ → ver5 170℃로 올려서 탔으면 "170℃ → 160℃"는
-    참고자료에 160이 없어도 두 기록 사이 값이라 근거가 있다. 두 버전 사이 범위("150~170℃")로 넘긴다.
-    v9.2: variable을 주면 그 변수의 값만 근거로 쓴다. 굽기 시간과 건조 시간은 둘 다 "분"이라,
-    안 그러면 건조 30분 기록이 "굽기 14분 → 30분"의 근거로 잘못 통과한다."""
-    prev = previous_version(version)
-    if prev is None:
-        return []
-    rows = [("굽기 온도", prev.oven_temp, version.oven_temp, "℃"),
-            ("굽기 시간", prev.bake_minutes, version.bake_minutes, "분"),
-            ("건조·휴지·발효", prev.rest_minutes, version.rest_minutes, "분")]
-    out = []
-    for name, before, after, unit in rows:
-        if variable and name != variable:
-            continue
-        if before and after and before != after:
-            low, high = sorted((before, after))
-            out.append(f"직전 버전 기록 {low}~{high}{unit}")
-    return out
-
-
 def _ingredient_name(item) -> str:
     name = item.get("name", "") if isinstance(item, dict) else str(item)
     return re.sub(r"\s+", "", name).replace("슈거", "슈가").replace("계란", "달걀").replace("분말", "가루")
@@ -386,7 +365,8 @@ VARIABLE_KEYWORDS = {
     "건조·휴지·발효": ("건조", "휴지", "발효", "숙성", "말리"),
     "재료·배합": ("배합", "비율", "분량", "설탕", "버터", "밀가루", "아몬드", "달걀", "계란", "우유", "이스트",
                "베이킹파우더", "재료"),
-    "반죽·머랭 다루기": ("머랭", "마카로나주", "치대", "치댐", "믹싱", "섞", "거품", "휘핑", "글루텐"),
+    "반죽·머랭 다루기": ("머랭", "마카로나주", "치대", "치댐", "믹싱", "섞", "거품", "휘핑", "글루텐",
+                    "봉합", "말기", "말아", "말 때", "이음", "성형", "접기", "꼬집"),  # v9.8: 성형 낱말 (소금빵 끝 봉합)
     "작업 환경": ("실내", "방 온도", "방이"),
     "팬 위치·오븐 다루기": ("치우침", "치우쳐", "한쪽", "고르지", "팬 위치", "위치", "돌려", "돌리", "선반", "열선",
                       "오븐 문", "예열"),
@@ -416,13 +396,9 @@ def canonical_variable(name: str) -> str:
 
 def allowed_variables(cause: str, cause_variable: str) -> set[str]:
     """원인이 고칠 변수(허용 변수). 비어 있으면 검사하지 않는다는 뜻."""
+    # v9.8: AI가 붙인 변수와 문장 짐작을 둘 다 허용한다. 하나만 믿으니 소금빵 "끝 봉합 부족"의 맞는 제안이 빠졌다
     cause_variable = canonical_variable(cause_variable)
-    guessed = guess_variables(cause)
-    if cause_variable and cause_variable in guessed:
-        return {cause_variable}
-    if guessed:
-        return guessed
-    return {cause_variable} if cause_variable else set()
+    return guess_variables(cause) | ({cause_variable} if cause_variable else set())
 
 
 def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -434,7 +410,7 @@ def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tup
        - AI 이름이 문장과 안 맞으면(문장은 '건조'인데 이름은 '굽기 온도') 문장 쪽을 믿는다
        - 문장으로 짐작이 안 되면 AI 이름을 믿는다. 둘 다 없으면 검사하지 않는다
     2) 개선 항목의 변수(없으면 change 문장으로 짐작)가 허용 변수가 아니면 뺀다.
-    다 빠지면 개선 0개(원인만). check_improvement_numbers와 같은 방침이다.
+    다 빠지면 개선 0개(원인만).
     돌려주는 것: (남길 항목, 뺀 항목)
     """
     allowed = allowed_variables(cause, cause_variable)
@@ -445,7 +421,7 @@ def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tup
     for item in items:
         variable = canonical_variable(item["variable"])
         variables = {variable} if variable else guess_variables(item["change"])
-        (kept if variables & allowed else dropped).append(item)
+        (kept if not variables or variables & allowed else dropped).append(item)  # v9.8: 변수를 모르면 남긴다
     return kept, dropped
 
 
@@ -543,37 +519,6 @@ def with_label(change: str, variable: str, version) -> str:
     return f"{label} {change}"
 
 
-def fallback_improvement(cause: str, cause_variable: str, knowledge: list[str], fixes: list[str] | None = None) -> str | None:
-    """검문소에서 제안이 다 빠졌을 때, 참고자료의 "개선 방법:" 칸에서 원인 변수에 맞는 한 조각을 그대로 가져온다.
-
-    왜: 실제 시험에서 원인("건조가 부족했어요")과 맞는 제안("건조 30분 → 40분")이 참고자료에 숫자가 없어서 빠지고
-    원인만 남았다. 숫자를 지어내지 않으면서도 할 일을 보여 주려고, 자료에 적힌 개선 방법(예: "겉이 손에 묻지 않을
-    때까지 건조")을 쓴다. 자료 문장이라 근거 문제가 없다. 맞는 조각이 없으면 None(원인만).
-    v9.4: 고른 증상 태그의 개선법(fixes)을 먼저 보고, 없으면 다른 참고자료를 본다.
-    """
-    allowed = allowed_variables(cause, cause_variable)
-    if not allowed:
-        return None
-    if fixes:
-        found = fallback_improvement(cause, cause_variable, ["개선 방법: " + "; ".join(fixes)])
-        if found:
-            return found
-    want = set(_plain(cause))
-    best, best_score = None, -1
-    for doc in knowledge:
-        for line in doc.split("\n"):
-            if not line.startswith("개선 방법:"):
-                continue
-            for piece in re.split(r";\s*", line[len("개선 방법:"):]):
-                piece = piece.strip()
-                if len(piece) < 4 or not (guess_variables(piece) & allowed):
-                    continue
-                score = len(set(_plain(piece)) & want)
-                if score > best_score:
-                    best, best_score = piece, score
-    return best
-
-
 def _plain(text: str) -> str:
     """띄어쓰기·문장부호를 뺀 글자만. '"부피 작음".'과 '부피 작음'을 같게 본다."""
     return re.sub(r"[\W_]+", "", text)
@@ -595,54 +540,6 @@ def _quantities(text: str) -> list[tuple[float, float, str]]:
     for low, high, unit in _QUANTITY.findall(text):
         found.append((float(low), float(high or low), "℃" if unit == "°C" else unit))
     return found
-
-
-def _supported(y: float, unit: str, x: float | None, evidence: list) -> bool:
-    """숫자 y(단위 unit)가 참고자료에 있는가. 같은 단위로 그대로 있거나, 같은 단위 범위(26~28℃) 안이면 근거가 있다고 본다.
-    온도(℃) 줄은 "5~10℃ 낮추기"처럼 바꾸는 폭만 적힌 자료가 많아서, 바꾼 폭(x와 y의 차이)이 있어도 인정한다."""
-    def found(value):
-        return any((not unit or u == unit) and low <= value <= high for low, high, u in evidence)
-    if found(y):
-        return True
-    return unit == "℃" and x is not None and found(abs(y - x))
-
-
-def check_improvement_numbers(improvements: list[str], knowledge: list[str]) -> tuple[list[str], list[str]]:
-    """개선 줄 중 근거 없는 숫자가 있는 줄을 뺀다 (v7 코드 검문소).
-
-    왜: 지시서에 "참고자료에 없는 숫자는 쓰지 마"라고 적어도 AI가 숫자를 지어낼 때가 있다
-    (시험에서 참고자료에 없는 "2차 발효 40분 → 50분"). 그래서 코드가 한 번 더 확인한다.
-    - "X → Y" 모양 줄만 본다. Y(화살표 오른쪽) 숫자가 같은 단위로 [참고자료]에 없으면 그 줄을 뺀다.
-      (시험에서 "굽는 시간의 50%"가 "50분"의 근거로 잘못 통과한 적이 있어서 단위까지 맞춘다)
-      Y는 참고자료에서 가져오라고 지시서 3번에 적었으므로, 사용자 기록 숫자는 근거로 치지 않는다.
-    - 화살표 없는 줄(예: "막이 생길 때까지 치대세요")은 그대로 둔다.
-    - 다 빠져도 되살리지 않는다. 개선 0개로 원인만 보여 주는 게 지어낸 숫자를 보여 주는 것보다 안전하다
-      (시험에서 "5분 → 10분", "50분 → 60분" 두 줄이 다 빠질 때 원래 답으로 되돌려 숫자가 그대로 나간 적이 있다).
-      개선 0개는 지시서 규칙 8번과 parse_analysis_result(개선 0~2개)가 원래 허용하는 모양이다.
-    돌려주는 것: (남길 줄, 뺀 줄)
-    """
-    text = "\n".join(knowledge)
-    evidence = _quantities(text)
-    # v9.4: "시간을 1~2분 늘림"처럼 시간을 바꾸는 폭이 적혀 있으면 "14분 → 16분"의 근거로 본다
-    widths = [_quantities(w)[0] for w in re.findall(r"\d+(?:\s*[~∼\-]\s*\d+)?\s*분\s*(?:늘|줄|연장|단축)", text)]
-
-    kept, dropped = [], []
-    for line in improvements:
-        arrow = "→" if "→" in line else ("->" if "->" in line else None)
-        if arrow is None:
-            kept.append(line)
-            continue
-        left, right = line.rsplit(arrow, 1)
-        left_values = _quantities(left)
-        x = left_values[-1][0] if left_values else None
-        ok = all(
-            _supported(y, unit, x, evidence)
-            or (unit == "분" and x is not None and any(low <= abs(y - x) <= high for low, high, _ in widths))
-            for low, high, unit in _quantities(right) for y in (low, high)
-        )
-        (kept if ok else dropped).append(line)
-
-    return kept, dropped
 
 
 def analyze_version(version) -> dict:
@@ -681,31 +578,24 @@ def analyze_version(version) -> dict:
     photo_symptoms = read_photo_symptoms(data, version) if images else []
     dropped = []
     if result["type"] == "result":
-        # 검문소 1: 원인과 같은 변수인가 (v8) → 검문소 2: 숫자에 근거가 있나 (v6.1)
+        # 검문소 1: 원인과 같은 변수인가 (v8)
+        # v9.8: 검문소 2(숫자에 근거가 있나)와 3(다 빠지면 참고자료로 채우기)은 뺐다.
+        # gpt-6-luna 시험(12/22)에서 검문소 2가 뺀 제안 7개가 모두 맞는 제안이었고, 4개는 제안이 아예 비었다.
         items, off_cause = check_cause_match(result["cause"], result["cause_variable"], result["improvement_items"])
         items, too_big = check_near_success(version, items)  # 검문소 1.5 (v9): 거의 성공이면 큰 변경 빼기
         fixes = tag_values(version, "fixes")
         items, against = check_reference_fix(result["cause"], items, tag_values(version, "causes"), fixes)  # v9.4
-        numbers_ok, no_evidence = [], []
-        for item in items:  # v9.1: 직전 버전 값도 근거, v9.2: 같은 변수 값만
-            variable = canonical_variable(item["variable"]) or canonical_variable(result["cause_variable"])
-            ok, bad = check_improvement_numbers([item["change"]], knowledge + previous_evidence(version, variable))
-            numbers_ok += ok
-            no_evidence += bad
         result["improvement_items"] = [
             {**i, "change": with_label(same_unit(i["change"]), i["variable"] or result["cause_variable"], version)}
-            for i in items if i["change"] in numbers_ok]
+            for i in items]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
-        dropped = [i["change"] for i in off_cause + too_big + against] + no_evidence
-        if dropped and not result["improvements"]:
-            # 검문소 3 (v8.1): 다 빠졌으면 참고자료의 개선 방법 중 원인 변수에 맞는 한 조각으로 채운다
-            fallback = fallback_improvement(result["cause"], result["cause_variable"], knowledge, fixes)
-            if fallback:
-                result["improvements"] = [fallback]
-                result["improvement_items"] = [{"variable": "", "change": fallback, "reason": "참고자료의 개선 방법"}]
+        dropped = [i["change"] for i in off_cause + too_big + against]
         # v9.2: 검문소를 다 지난 뒤에 붙인다(증상 낱말이 원인 변수 짐작에 섞이지 않게)
         result["cause"] = add_photo_symptoms(result["cause"], photo_symptoms)
         result["cause"] = add_ingredient_warning(result["cause"], result["cause_variable"], version)
+    elif photo_symptoms:  # v9.8: 되물을 때도 사진에서 본 증상은 알려 준다 (배포 시험: Y자 갈라짐 사진을 말하지 않았다)
+        listed = ", ".join(f"'{s}'" for s in photo_symptoms)
+        result["question"] = f"사진에서는 태그에 없는 {listed}도 보여요. {result['question']}"
     return {
         **result, "clues": clues, "photo_symptoms": photo_symptoms, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "photo_ids": [pk for pk, _ in photo_items],

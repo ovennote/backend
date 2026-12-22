@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.7')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.8')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -429,14 +429,6 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         result, _, _ = self.run_analysis(answer)
         self.assertEqual(result['clues'], ['겉이 손에 묻음', '피에 없음, 건조 10분'])
 
-    def test_unsupported_number_line_is_dropped(self):
-        """참고자료에 없는 숫자(50)를 쓴 줄은 빠지고, 화살표 없는 상태 줄은 남는다."""
-        answer = {'type': 'result', 'cause': '반죽을 덜 치대서 글루텐이 약했어요',
-                  'improvements': ['반죽 치대기 5분 → 50분', '막이 생길 때까지 치대세요']}
-        result, _, _ = self.run_analysis(answer, knowledge=('반죽 온도 27℃ 맞추기; 얇은 막까지 반죽',))
-        self.assertEqual(result['improvements'], ['막이 생길 때까지 치대세요'])
-        self.assertEqual(result['dropped_improvements'], ['반죽 치대기 5분 → 50분'])
-
     def test_off_cause_improvement_is_dropped(self):
         """v8 검문소: 원인은 건조 부족인데 굽기 온도를 바꾸자는 줄은 뺀다 (심사에서 지적받은 ver.1 사례)."""
         answer = {'type': 'result', 'cause': '건조가 부족해 겉막이 덜 생겼어요', 'cause_variable': '건조·휴지·발효',
@@ -449,14 +441,15 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertEqual(result['improvement_items'][0]['reason'], '자료: 30~60분 건조')
         self.assertEqual(result['dropped_improvements'], ['굽기 온도 150℃ → 155℃'])
 
-    def test_wrong_cause_label_trusts_sentence(self):
-        """AI가 원인 변수 이름을 잘못 붙여도(건조 이야기인데 '굽기 온도') 원인 문장을 믿는다."""
+    def test_cause_label_and_sentence_both_allowed(self):
+        """v9.8: AI가 붙인 변수와 원인 문장 짐작을 둘 다 허용한다. 둘 다 아닌 변수만 뺀다."""
         from ai.services.analysis import check_cause_match
         items = [{'variable': '굽기 온도', 'change': '굽기 온도 150℃ → 155℃', 'reason': ''},
-                 {'variable': '', 'change': '건조 시간 30분 → 40분', 'reason': ''}]  # 이름이 없으면 문장으로 짐작
+                 {'variable': '', 'change': '건조 시간 30분 → 40분', 'reason': ''},  # 이름이 없으면 문장으로 짐작
+                 {'variable': '재료·배합', 'change': '설탕 80g → 70g', 'reason': ''}]
         kept, dropped = check_cause_match('건조가 부족했어요', '굽기 온도', items)
-        self.assertEqual([i['change'] for i in kept], ['건조 시간 30분 → 40분'])
-        self.assertEqual([i['change'] for i in dropped], ['굽기 온도 150℃ → 155℃'])
+        self.assertEqual([i['change'] for i in kept], ['굽기 온도 150℃ → 155℃', '건조 시간 30분 → 40분'])
+        self.assertEqual([i['change'] for i in dropped], ['설탕 80g → 70g'])
 
     def test_short_variable_name_is_accepted(self):
         """실제 시험: AI가 '건조·휴지·발효' 대신 '건조'라고 써도 맞는 제안으로 본다."""
@@ -466,21 +459,6 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertEqual(canonical_variable('아무말'), '')
         items = [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': ''}]
         self.assertEqual(check_cause_match('건조가 부족했어요', '건조', items), (items, []))
-
-    def test_fallback_uses_reference_fix(self):
-        """실제 시험: 숫자 근거가 없어 맞는 제안까지 빠지면, 참고자료의 개선 방법 중 원인 변수에 맞는 조각을 쓴다."""
-        seed = '[마카롱] 증상: 피에 없음 - 주름 없음\n주요 원인: 건조 부족\n개선 방법: 머랭을 단단하게; 겉이 손에 묻지 않을 때까지 건조'
-        answer = {'type': 'result', 'cause': '건조가 부족했어요', 'cause_variable': '건조',
-                  'improvements': [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': '-'}]}
-        result, _, _ = self.run_analysis(answer, knowledge=(seed,))
-        self.assertEqual(result['improvements'], ['겉이 손에 묻지 않을 때까지 건조'])
-        self.assertEqual(result['dropped_improvements'], ['건조 시간 30분 → 40분'])
-
-    def test_no_fallback_when_nothing_fits(self):
-        answer = {'type': 'result', 'cause': '건조가 부족했어요',
-                  'improvements': [{'variable': '건조', 'change': '건조 시간 30분 → 40분', 'reason': '-'}]}
-        result, _, _ = self.run_analysis(answer, knowledge=('개선 방법: 머랭을 단단하게',))
-        self.assertEqual(result['improvements'], [])
 
     def test_unknown_cause_is_not_checked(self):
         from ai.services.analysis import check_cause_match
@@ -492,35 +470,6 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         result, _, _ = self.run_analysis(answer, knowledge=('마카롱은 160℃에서 굽는다',))
         self.assertEqual(result['improvements'], ['굽기 온도 170℃ → 160℃'])
         self.assertEqual(result['dropped_improvements'], [])
-
-    def test_all_dropped_leaves_no_improvements(self):
-        """다 빠지면 되살리지 않고 개선 0개로 원인만 남긴다 (지어낸 숫자보다 없는 게 안전)."""
-        answer = {'type': 'result', 'cause': '반죽이 부족했어요',
-                  'improvements': ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분']}
-        result, _, _ = self.run_analysis(answer, knowledge=('얇은 막까지 반죽',))
-        self.assertEqual(result['cause'], '반죽이 부족했어요')
-        self.assertEqual(result['improvements'], [])
-        self.assertEqual(result['dropped_improvements'], ['반죽 치대기 5분 → 10분', '1차 발효 50분 → 60분'])
-
-    def test_number_ranges(self):
-        from ai.services.analysis import check_improvement_numbers
-        refs = ['반죽 온도 26~28℃', '굽는 온도 5~10℃ 낮추기', '건조 20~30분']
-        kept, dropped = check_improvement_numbers([
-            '반죽 온도 25℃ → 27℃',       # 자료 범위 26~28 안
-            '굽기 온도 170℃ → 162℃',     # 바꾼 폭 8℃가 5~10 안
-            '건조 10분 → 20~30분',        # 오른쪽 범위의 두 숫자 모두 자료에 있음
-            '건조 10분 → 20~40분',        # 40은 자료에 없음
-        ], refs)
-        self.assertEqual(kept, ['반죽 온도 25℃ → 27℃', '굽기 온도 170℃ → 162℃', '건조 10분 → 20~30분'])
-        self.assertEqual(dropped, ['건조 10분 → 20~40분'])
-
-    def test_number_must_match_unit(self):
-        """단위까지 맞아야 한다. "굽는 시간의 50%"는 "50분"의 근거가 아니다(실제 시험에서 통과했던 경우)."""
-        from ai.services.analysis import check_improvement_numbers
-        refs = ['총 굽는 시간의 50% 정도 경과 후 뚜껑을 연다', '35~40분 정도 굽는다']
-        kept, dropped = check_improvement_numbers(['2차 발효 40분 → 50분', '굽기 30분 → 38분', '막이 생길 때까지 치대세요'], refs)
-        self.assertEqual(kept, ['굽기 30분 → 38분', '막이 생길 때까지 치대세요'])
-        self.assertEqual(dropped, ['2차 발효 40분 → 50분'])
 
     def test_question(self):
         result, _, _ = self.run_analysis({'type': 'question', 'question': '머랭을 몇 분 쳤나요?'})
@@ -1019,17 +968,6 @@ class AnalysisV92Tests(MacaronVersionMixin, TestCase):
         self.assertEqual(add_photo_symptoms('열이 치우쳤어요', ['윗면 갈라짐']),
                          "열이 치우쳤어요. 사진에서는 태그에 없는 '윗면 갈라짐'도 보여요.")
 
-    def test_previous_rest_minutes_do_not_support_bake_time(self):
-        """직전 건조 30→60분 기록이 '굽기 시간 14분 → 30분'의 근거가 되면 안 된다."""
-        v2 = Version.objects.create(page=self.version.page, version_no=2, ingredients=self.version.ingredients,
-                                    steps=self.version.steps, oven_temp=150, bake_minutes=14, rest_minutes=60,
-                                    rest_type=Version.RestType.DRY, symptom_text='바닥이 탐')
-        answer = {'type': 'result', 'cause': '굽는 시간이 짧았어요', 'cause_variable': '굽기 시간',
-                  'improvements': [{'variable': '굽기 시간', 'change': '굽기 시간 14분 → 30분', 'reason': '-'}]}
-        result = self.run_with(answer, photos=0, knowledge=('자료에 숫자 없음',), version=v2)
-        self.assertEqual(result['dropped_improvements'], ['굽기 시간 14분 → 30분'])
-
-
 class AnalysisV94Tests(MacaronVersionMixin, TestCase):
     """시연 데이터 10개 시험(12/21)에서 틀린 답을 고친 것 (v9.4)."""
 
@@ -1068,23 +1006,12 @@ class AnalysisV94Tests(MacaronVersionMixin, TestCase):
         self.assertEqual((kept, dropped), (items[1:], items[:1]))
         self.assertEqual(check_reference_fix('버터 양이 적었어요', items[:1], causes, []), (items[:1], []))
 
-    def test_fallback_uses_tag_fixes(self):
-        from ai.services.analysis import fallback_improvement
-        fixes = ['반죽 휴지 24시간 이상', '초반 고온에서 굽고 온도 낮추기']
-        self.assertEqual(fallback_improvement('초기 온도가 낮았어요', '굽기 온도', [], fixes), fixes[1])
-
     def test_label_is_added_to_bare_numbers(self):
         from ai.services.analysis import with_label
         self.version.rest_type = '휴지'
         self.assertEqual(with_label('0분 → 30분', '휴지', self.version), '휴지 시간 0분 → 30분')
         self.assertEqual(with_label('230℃ → 220℃', '굽기 온도', self.version), '굽기 온도 230℃ → 220℃')
         self.assertEqual(with_label('건조 30분 → 50분', '건조', self.version), '건조 30분 → 50분')
-
-    def test_minutes_width_is_evidence(self):
-        from ai.services.analysis import check_improvement_numbers
-        refs = ['개선 방법: 온도를 낮추고 시간을 1~2분 늘림; 성형 후 냉장 10분']
-        kept, dropped = check_improvement_numbers(['굽기 시간 14분 → 16분', '굽기 시간 14분 → 24분'], refs)
-        self.assertEqual((kept, dropped), (['굽기 시간 14분 → 16분'], ['굽기 시간 14분 → 24분']))
 
     def test_same_unit(self):
         from ai.services.analysis import same_unit
@@ -1182,3 +1109,37 @@ class AnalysisModelTests(TestCase):
             llm.chat_json('s', 'u', 'gpt-4o-mini')
             self.assertEqual(client.chat.completions.create.call_args.kwargs['temperature'], 0.2)
         self.assertEqual(LlmUsage.objects.filter(model='gpt-6-luna').get().credits, Decimal('0.020'))
+
+
+class AnalysisV98Tests(MacaronVersionMixin, TestCase):
+    """v9.8: 숫자 근거 검사·빈자리 채우기를 빼고, 맞는 제안이 빠지던 검사를 고친 것."""
+
+    def test_number_without_evidence_is_kept(self):
+        """gpt-6-luna 시험(12/22)에서 '물 150g → 225g'처럼 맞는 제안이 숫자 근거가 없다고 빠졌다."""
+        answer = {'type': 'result', 'cause': '건조가 부족했어요', 'cause_variable': '건조·휴지·발효',
+                  'improvements': [{'variable': '건조·휴지·발효', 'change': '건조 30분 → 45분', 'reason': '-'}]}
+        with patch('ai.services.rag.search_knowledge', return_value=['자료에 숫자 없음']), \
+                patch('ai.services.llm.chat_json', return_value=(answer, {'model': 'm', 'input_tokens': 1, 'output_tokens': 1})):
+            result = analyze_version(self.version)
+        self.assertEqual(result['improvements'], ['건조 30분 → 45분'])
+        self.assertEqual(result['dropped_improvements'], [])
+
+    def test_shaping_fix_is_kept(self):
+        """배포 시험: 소금빵 원인 '끝 봉합 부족'의 '끝을 아래로 두고 단단히 말기'가 빠졌다."""
+        from ai.services.analysis import check_cause_match
+        items = [{'variable': '', 'change': '끝을 아래로 두고 단단히 말기', 'reason': ''},
+                 {'variable': '', 'change': '설탕 80g → 70g', 'reason': ''}]
+        kept, dropped = check_cause_match('말 때 끝 봉합이 부족했어요', '반죽·머랭 다루기', items)
+        self.assertEqual([i['change'] for i in kept], ['끝을 아래로 두고 단단히 말기'])
+        kept, _ = check_cause_match('맨 아래 칸에서 구워 탔어요', '팬 위치·오븐 다루기',
+                                    [{'variable': '', 'change': '이렇게 해 보세요', 'reason': ''}])
+        self.assertEqual(len(kept), 1)  # 변수를 모르는 제안은 남긴다
+
+    def test_question_mentions_photo_symptoms(self):
+        SymptomTag.objects.create(menu=self.version.page.menu, name='윗면 갈라짐', description='윗면이 갈라짐')
+        answer = {'type': 'question', 'question': '건조는 얼마나 하셨나요?', 'photo_symptoms': ['윗면 갈라짐']}
+        with patch('ai.services.rag.search_knowledge', return_value=[]), \
+                patch('ai.services.photos.encode_photo_items', return_value=[(1, 'data:image/jpeg;base64,AA')]), \
+                patch('ai.services.llm.chat_json', return_value=(answer, {'model': 'm', 'input_tokens': 1, 'output_tokens': 1})):
+            result = analyze_version(self.version)
+        self.assertEqual(result['question'], "사진에서는 태그에 없는 '윗면 갈라짐'도 보여요. 건조는 얼마나 하셨나요?")
