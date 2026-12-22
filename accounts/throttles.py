@@ -23,3 +23,8 @@ class TokenRefreshThrottle(AnonRateThrottle):
 # 사진 올리기(버전 사진·프로필 사진 함께): 저장 공간을 채우는 도배 방지 (OVENOTE-38)
 class UploadThrottle(UserRateThrottle):
     scope = 'upload'
+
+
+# 회원 탈퇴는 비밀번호를 확인하므로 맞히기 시도를 막는다 (사용자당, OVENOTE-175)
+class WithdrawThrottle(UserRateThrottle):
+    scope = 'withdraw'
