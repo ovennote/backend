@@ -184,6 +184,24 @@ def unusual_ingredients(version) -> list[str]:
 
 
 CORE_SHARE = 0.6  # 같은 메뉴 레시피의 60% 이상에 나오면 기본 재료로 본다 (v9.5)
+# 빠져도 "다른 메뉴"가 되지 않는 조연 재료 (v9.7). 시폰에 물·바닐라·베이킹파우더·소금이 없다고 재료 경고가 붙었다
+MINOR_INGREDIENTS = ("소금", "물", "바닐라", "베이킹파우더", "베이킹소다", "색소", "향", "레몬즙", "레몬제스트", "럼")
+EGG_PARTS = ("노른자", "흰자", "전란")  # 달걀을 적었으면 노른자·흰자도 있는 것으로 본다 (v9.7)
+
+
+def _is_minor(name: str) -> bool:
+    return any(name == m or name.startswith(m) for m in MINOR_INGREDIENTS)
+
+
+def _has_ingredient(core: str, mine: list[str]) -> bool:
+    """기본 재료 core가 내 재료 목록에 있나. 이름이 서로 품거나, 달걀 ↔ 노른자·흰자면 있다고 본다."""
+    if any(core in m or m in core for m in mine):
+        return True
+    if any(part in core for part in EGG_PARTS):
+        return any("달걀" in m for m in mine)
+    if "달걀" in core:
+        return any(part in m for m in mine for part in EGG_PARTS)
+    return False
 
 
 def missing_core_ingredients(version) -> list[str]:
@@ -204,7 +222,8 @@ def missing_core_ingredients(version) -> list[str]:
     names = set().union(*recipes)
     common = {n for n in names if sum(any(n in k for k in r) for r in recipes) >= CORE_SHARE * len(recipes)}
     core = sorted(n for n in common if not any(c != n and c in n for c in common))  # 달걀흰자는 흰자로 센다
-    missing = [n for n in core if not any(n in m or m in n for m in mine)]
+    core = [n for n in core if not _is_minor(n)]  # v9.7: 소금·물·바닐라 같은 조연 재료는 기본 재료로 안 센다
+    missing = [n for n in core if not _has_ingredient(n, mine)]
     # 기본 재료가 2개뿐이면(타르트: 버터·설탕) 슈가파우더를 쓴 것만으로 절반이 빠져 보여서 3개 이상일 때만
     return missing if len(core) >= 3 and len(missing) * 2 >= len(core) else []
 
@@ -269,7 +288,8 @@ def add_photo_symptoms(cause: str, photo_symptoms: list[str]) -> str:
 def add_ingredient_warning(cause: str, cause_variable: str, version) -> str:
     """기본 재료가 절반 이상 빠졌는데 AI가 재료를 원인으로 안 골랐으면 원인 앞에 한 문장 붙인다 (v9.5 안전망)."""
     missing = missing_core_ingredients(version)
-    if not missing or canonical_variable(cause_variable) == "재료·배합":
+    # v9.7: 이상한 재료도 함께 있을 때만. 재료를 적다 만 기록에 "메뉴와 맞지 않아요"를 붙이지 않게
+    if not missing or not unusual_ingredients(version) or canonical_variable(cause_variable) == "재료·배합":
         return cause
     return f"재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: {', '.join(missing)}). {cause}"
 
