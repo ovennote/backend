@@ -767,6 +767,64 @@ def kma_error(code='03', msg='NO_DATA'):
     return res
 
 
+class PageCoverPhotoTests(VersionTestBase):
+    """대문 사진: 직접 정한 커버 → 가장 최근 버전의 첫 사진 → 메뉴 기본 이미지"""
+
+    def make_photo_version(self, **overrides):
+        """사진 2장짜리 버전을 만들고 (버전, 첫 사진 주소)를 돌려준다."""
+        # 업로드 API는 횟수 제한이 있어 사진을 바로 만든다
+        a, b = [VersionPhoto.objects.create(uploader=self.user, image=make_image()) for _ in range(2)]
+        # 먼저 올린 것과 순서를 뒤집어, id가 아니라 글에서의 순서로 고르는지 본다
+        version = self.make_version(imageIds=[b.pk, a.pk], **overrides)
+        return version, f'http://testserver{b.image.url}'
+
+    def cover(self, client=None):
+        """상세와 목록의 대문이 같은지 확인하고 그 주소를 돌려준다."""
+        client = client or self.client
+        detail = client.get(reverse('bakings:page-detail', args=[self.page.pk])).data['coverImageUrl']
+        items = client.get(reverse('bakings:user-page-list', args=[self.user.pk])).data['items']
+        self.assertEqual(items[0]['coverImageUrl'], detail)
+        return detail
+
+    def other_client(self):
+        client = APIClient()
+        client.force_authenticate(self.other)
+        return client
+
+    def test_latest_version_first_photo(self):
+        self.make_photo_version()
+        _, latest = self.make_photo_version()
+        self.assertEqual(self.cover(), latest)
+        mine = self.client.get(reverse('bakings:my-page-list')).data['items']
+        self.assertEqual(mine[0]['coverImageUrl'], latest)
+
+    def test_skips_versions_without_photo(self):
+        _, url = self.make_photo_version()
+        self.make_version()
+        self.assertEqual(self.cover(), url)
+
+    def test_menu_image_when_no_photo(self):
+        self.make_version()
+        self.assertIn('/static/menus/', self.cover())
+
+    def test_chosen_cover_wins(self):
+        self.make_photo_version()
+        BakingPage.objects.filter(pk=self.page.pk).update(cover_image_url='https://example.com/c.png')
+        self.assertEqual(self.cover(), 'https://example.com/c.png')
+
+    def test_private_photo_hidden_from_others(self):
+        _, public_url = self.make_photo_version()
+        _, private_url = self.make_photo_version(isPublic=False)
+        self.assertEqual(self.cover(), private_url)
+        self.assertEqual(self.cover(self.other_client()), public_url)
+        self.assertEqual(self.cover(APIClient()), public_url)
+
+    def test_others_see_menu_image_when_only_private_photo(self):
+        self.make_version()
+        self.make_photo_version(isPublic=False)
+        self.assertIn('/static/menus/', self.cover(self.other_client()))
+
+
 @override_settings(DATA_GO_KR_KEY='test-key')
 class WeatherServiceTests(TestCase):
     def setUp(self):

@@ -140,8 +140,18 @@ class PageSummarySerializer(serializers.ModelSerializer):
 
     # 목록은 뷰에서 annotate한 값(version_count·overcome)을 쓰고, 없으면 보이는 버전으로 계산한다
     def get_coverImageUrl(self, obj) -> str:
-        # 커버를 안 정했으면 메뉴 기본 이미지
-        return photo_or_menu_image(obj.cover_image_url, obj.menu, self.context.get('request'))
+        # 직접 정한 커버 → 가장 최근 버전의 첫 사진 → 메뉴 기본 이미지
+        request = self.context.get('request')
+        return photo_or_menu_image(obj.cover_image_url or self._latest_photo_url(obj), obj.menu, request) or ''
+
+    def _latest_photo_url(self, obj) -> str | None:
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        photos = VersionPhoto.objects.filter(version__page=obj)
+        if user is None or user.id != obj.user_id:
+            photos = photos.filter(version__is_public=True)  # 비공개 버전 사진이 남에게 보이지 않게
+        photo = photos.order_by('-version__version_no', 'order', 'id').first()
+        return _photo_url(photo, request) if photo else None
 
     def get_versionCount(self, obj) -> int:
         if hasattr(obj, 'version_count'):
