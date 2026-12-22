@@ -637,7 +637,7 @@ def analyze_version(version) -> dict:
       improvement_items = 개선마다 {variable, change, reason} (v8). dropped_improvements = 검문소에서 뺀 줄
     """
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
-    from .llm import chat_json
+    from .llm import analysis_model, chat_json
     from .photos import encode_photo_items
     from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
     from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
@@ -653,7 +653,7 @@ def analyze_version(version) -> dict:
     photo_items = encode_photo_items(version)  # 앞 2장. 사진이 없으면 빈 목록
     images = [url for _, url in photo_items]
     data, usage = chat_json(
-        ANALYSIS_SYSTEM, build_analysis_input(version, knowledge, len(images)), account=account, images=images,
+        ANALYSIS_SYSTEM, build_analysis_input(version, knowledge, len(images)), model=analysis_model(), account=account, images=images,
     )
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []

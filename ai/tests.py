@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.5')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.6')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -1142,3 +1142,27 @@ class AnalysisV95Tests(MacaronVersionMixin, TestCase):
         warned = add_ingredient_warning('건조가 부족했어요.', '건조', self.version)
         self.assertTrue(warned.startswith('재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: 달걀흰자, 설탕, 슈가파우더, 아몬드가루). 건조'))
         self.assertEqual(add_ingredient_warning('재료가 달라요.', '재료·배합', self.version), '재료가 달라요.')
+
+
+class AnalysisModelTests(TestCase):
+    """실패 분석만 gpt-6-luna (v9.6). GMS는 부르지 않는다."""
+
+    def test_analysis_model_ignores_gms_chat_model(self):
+        from .services.llm import analysis_model
+        with patch.dict('os.environ', {'GMS_CHAT_MODEL': 'gpt-4o-mini', 'ANALYSIS_MODEL': ''}), \
+                patch('ai.services.llm.dotenv_values', return_value={}):
+            self.assertEqual(analysis_model(), 'gpt-6-luna')
+        with patch.dict('os.environ', {'ANALYSIS_MODEL': 'model-x'}):
+            self.assertEqual(analysis_model(), 'model-x')
+
+    def test_no_temperature_for_luna(self):
+        from .services import llm
+        res = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"a": 1}'))],
+                              usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2))
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=MagicMock(return_value=res))))
+        with patch.object(llm, 'get_client', return_value=client):
+            llm.chat_json('s', 'u', 'gpt-6-luna')
+            self.assertNotIn('temperature', client.chat.completions.create.call_args.kwargs)
+            llm.chat_json('s', 'u', 'gpt-4o-mini')
+            self.assertEqual(client.chat.completions.create.call_args.kwargs['temperature'], 0.2)
+        self.assertEqual(LlmUsage.objects.filter(model='gpt-6-luna').get().credits, Decimal('0.020'))
