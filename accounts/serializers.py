@@ -5,6 +5,8 @@ from rest_framework import serializers
 
 from config.uploads import clean_image
 
+from .withdrawal import WITHDRAWN_NICKNAME
+
 User = get_user_model()
 
 
@@ -18,6 +20,12 @@ class TokenRefreshResponseSerializer(serializers.Serializer):
 
 class LogoutRequestSerializer(serializers.Serializer):
     refreshToken = serializers.CharField()
+
+
+class WithdrawSerializer(serializers.Serializer):
+    """DELETE /users/me/ 요청 — 본인 확인용 비밀번호 (OVENOTE-175)"""
+
+    password = serializers.CharField(trim_whitespace=False)
 
 
 # ---- 회원가입 (OVENOTE-45) ----
@@ -93,6 +101,14 @@ class UserSummarySerializer(serializers.Serializer):
     userId = serializers.IntegerField(source='id')
     nickname = serializers.CharField()
     profileImageUrl = serializers.ImageField(source='profile_image', use_url=True, allow_null=True)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        # 탈퇴한 회원이 남긴 댓글 등: 닉네임 대신 '탈퇴한 회원' (OVENOTE-175)
+        if not getattr(instance, 'is_active', True):
+            data['nickname'] = WITHDRAWN_NICKNAME
+            data['profileImageUrl'] = None
+        return data
 
 
 class LoginResponseSerializer(serializers.Serializer):

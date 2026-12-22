@@ -38,10 +38,19 @@ from .serializers import (
     TokenRefreshResponseSerializer,
     UserProfileSerializer,
     UserSummarySerializer,
+    WithdrawSerializer,
     normalize_email,
 )
 from .models import Follow, OvenProfile
-from .throttles import CheckDuplicateThrottle, LoginThrottle, SignupThrottle, TokenRefreshThrottle, UploadThrottle
+from .throttles import (
+    CheckDuplicateThrottle,
+    LoginThrottle,
+    SignupThrottle,
+    TokenRefreshThrottle,
+    UploadThrottle,
+    WithdrawThrottle,
+)
+from .withdrawal import withdraw
 
 User = get_user_model()
 
@@ -229,8 +238,16 @@ class CheckNicknameView(PublicAPIView):
 # ---- 내 정보 / 프로필 (OVENOTE-48) ----
 
 
+WRONG_PASSWORD = {'code': 'WRONG_PASSWORD', 'message': '비밀번호가 맞지 않아요.'}
+
+
 class MeView(APIView):
-    """GET·PATCH /api/v1/users/me/ — 내 정보 조회·수정"""
+    """GET·PATCH·DELETE /api/v1/users/me/ — 내 정보 조회·수정, 회원 탈퇴"""
+
+    def get_throttles(self):
+        if self.request.method == 'DELETE':
+            return [WithdrawThrottle()]
+        return super().get_throttles()
 
     @extend_schema(responses=MeSerializer, tags=['users'])
     def get(self, request):
@@ -247,6 +264,23 @@ class MeView(APIView):
             # 중복 검사와 저장 사이에 같은 닉네임을 먼저 가져간 경우
             raise serializers.ValidationError({'nickname': ['이미 사용 중인 닉네임이에요.']})
         return Response(MeSerializer(user, context={'request': request}).data)
+
+    @extend_schema(
+        request=WithdrawSerializer,
+        responses={204: None, 400: ErrorSerializer},
+        tags=['users'],
+        description='회원 탈퇴(비활성). 요청 본문 `{"password": "..."}` 필수, 틀리면 400 `WRONG_PASSWORD` '
+        '(DELETE 본문은 OpenAPI 도구가 표시하지 않아 여기 적는다). 내 기록·좋아요·저장·팔로우·대화·오븐 메모를 지우고 '
+        '이메일·닉네임을 비워 같은 값으로 다시 가입할 수 있게 한다. 남의 글에 단 댓글은 "탈퇴한 회원"으로 남는다.',
+    )
+    def delete(self, request):
+        serializer = WithdrawSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        # 비밀번호가 틀려도 401이 아니라 400: 401이면 프론트가 토큰 만료로 알고 재발급·로그아웃을 시도한다
+        if not request.user.check_password(serializer.validated_data['password']):
+            return Response(WRONG_PASSWORD, status=status.HTTP_400_BAD_REQUEST)
+        withdraw(request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ProfileImageView(APIView):

@@ -217,6 +217,8 @@ REST_FRAMEWORK = {
         'check_duplicate': '30/min',
         'signup': '20/hour',
         'login': '10/min',
+        # 회원 탈퇴 비밀번호 확인(사용자당)
+        'withdraw': '5/min',
         # 토큰 재발급(IP당). 화면은 30분에 한 번꼴로 부른다 → 넉넉하게
         'token_refresh': '30/min',
         # 사진 올리기(사용자당). 한 번에 5장까지라 정상 사용은 분에 몇 번이면 충분하다 (저장 공간 보호)
