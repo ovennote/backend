@@ -5,7 +5,7 @@ backend/.env에 없으면 data/.env 값을 쓴다 (DATA_GO_KR_KEY와 같은 방�
   GMS_KEY=...            (팀 키, 깃에 올리지 않는다)
   GMS_BASE_URL=...       (기본값 아래)
   GMS_CHAT_MODEL=...     (분석·챗봇·데이터 스크립트가 함께 쓰는 기본 모델, 기본 gpt-4o-mini)
-  ANALYSIS_MODEL=...     (분석만 다른 모델로 바꿀 때. 비우면 GMS_CHAT_MODEL, API 명세 8장)
+  ANALYSIS_MODEL=...     (실패 분석 모델. 비우면 gpt-6-luna. GMS_CHAT_MODEL은 따르지 않는다, v9.6)
   CHAT_MODEL=...         (챗봇만 다른 모델로 바꿀 때. 비우면 GMS_CHAT_MODEL)
   GMS_EMBED_MODEL=...    (기본 text-embedding-3-small, 벡터DB 만들 때와 같아야 한다)
 """
@@ -23,6 +23,10 @@ from .usage import record_usage
 DEFAULT_BASE_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_EMBED_MODEL = "text-embedding-3-small"
+# 실패 분석 기본 모델 (v9.6). 12/22 시험에서 gpt-4o-mini가 틀린 6개(시폰·바스크·타르트·깜빠뉴·되묻기 2)를
+# 같은 주문서로 모두 맞혔고 비용은 비슷했다. 서버 .env의 GMS_CHAT_MODEL=gpt-4o-mini에 덮이지 않게 따로 둔다.
+ANALYSIS_DEFAULT_MODEL = "gpt-6-luna"
+NO_TEMPERATURE_MODELS = {"gpt-6-luna"}  # temperature를 보내면 400 오류가 난다 (기본값만 받는 모델)
 
 _client = None
 
@@ -35,6 +39,11 @@ def chat_model(name: str) -> str:
     """분석(ANALYSIS_MODEL)·챗봇(CHAT_MODEL) 모델. 비어 있으면 .env.example의 GMS_CHAT_MODEL → 기본값.
     예전에는 GMS_CHAT_MODEL을 데이터 스크립트만 읽어서, .env에서 바꿔도 서버에는 안 먹었다."""
     return env(name) or env("GMS_CHAT_MODEL", DEFAULT_MODEL)
+
+
+def analysis_model() -> str:
+    """실패 분석 모델: ANALYSIS_MODEL → 없으면 gpt-6-luna (v9.6)."""
+    return env("ANALYSIS_MODEL") or ANALYSIS_DEFAULT_MODEL
 
 
 def env(name: str, default: str = "") -> str:
@@ -82,7 +91,7 @@ def chat_json(
     try:
         res = get_client().chat.completions.create(
             model=model,
-            temperature=0.2,  # 낮을수록 같은 기록에 비슷한 답이 나온다
+            **({} if model in NO_TEMPERATURE_MODELS else {"temperature": 0.2}),  # 낮을수록 같은 기록에 비슷한 답이 나온다
             response_format={"type": "json_object"},  # JSON으로만 답하게 강제
             messages=[{"role": "system", "content": system}, {"role": "user", "content": content}],
         )

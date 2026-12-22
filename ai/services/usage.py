@@ -19,6 +19,7 @@ PRICES = {
     "gpt-4o-mini": (Decimal("0.0015"), Decimal("0.006")),
     "text-embedding-3-small": (Decimal("0.0002"), Decimal("0")),
     "claude-haiku-5-5": (Decimal("0.001"), Decimal("0.005")),
+    "gpt-6-luna": (Decimal("0.001"), Decimal("0.005")),  # 실패 분석 기본 모델 (v9.6), docs/AI_에이전트_설계안.md 가격표
     "gemini-2.5-flash-lite": (Decimal("0.001"), Decimal("0.004")),
 }
 

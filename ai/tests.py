@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.4')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.6')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -1105,3 +1105,64 @@ class EvalGradeTests(TestCase):
         bad = grade(case, {'type': 'result', 'cause': '온도가 높음', 'cause_variable': '굽기 온도', 'improvement_items': []})
         self.assertEqual([k for k, ok in bad.items() if ok], ['clean_text'])
         self.assertEqual(grade({'expected_keywords': [], 'expected_variable': []}, {'type': 'question'}), {'cause': True})
+
+
+class AnalysisV95Tests(MacaronVersionMixin, TestCase):
+    """고구마·감자·박력분 마카롱이 "건조 부족"으로 나온 것 고치기 (v9.5, 배포 사이트 versions/41)."""
+
+    def setUp(self):
+        super().setUp()
+        from recipes.models import Recipe
+        for i, extra in enumerate(['물', '바닐라', '색소']):
+            Recipe.objects.create(menu=self.version.page.menu, title=f'마카롱 {i}', source_type='seed', source_name='팀',
+                                  ingredients=[{'name': '아몬드가루'}, {'name': '슈가파우더'}, {'name': '달걀흰자'},
+                                               {'name': '설탕'}, {'name': extra}, {'name': '[크림]버터'}])
+        self.version.ingredients = [{'name': '고구마', 'amount': 100, 'unit': 'g'}, {'name': '감자', 'amount': 100, 'unit': 'g'},
+                                    {'name': '박력분', 'amount': 80, 'unit': 'g'}]
+
+    def test_missing_core(self):
+        from ai.services.analysis import missing_core_ingredients
+        self.assertEqual(missing_core_ingredients(self.version), ['달걀흰자', '설탕', '슈가파우더', '아몬드가루'])
+        self.version.ingredients = [{'name': '아몬드 분말'}, {'name': '흰자'}, {'name': '설탕'}]  # 1개만 빠짐: 적다 만 것일 수 있다
+        self.assertEqual(missing_core_ingredients(self.version), [])
+        self.version.ingredients = []  # 재료를 안 적었으면 검사하지 않는다
+        self.assertEqual(missing_core_ingredients(self.version), [])
+
+    def test_candidate_goes_first(self):
+        self.tag.causes = ['건조 부족']
+        self.tag.save()
+        text = build_analysis_input(self.version, [])
+        self.assertIn('[원인 후보]\n- 재료·배합: 기본 재료(달걀흰자, 설탕, 슈가파우더, 아몬드가루)가 빠짐. '
+                      '기본 레시피에 없는 고구마, 감자, 박력분이(가) 들어감\n- 건조 부족', text)
+        self.version.ingredients = [{'name': '아몬드가루'}, {'name': '슈가파우더'}, {'name': '흰자'}, {'name': '말차가루'}]
+        self.assertIn('- 건조 부족\n- 재료·배합: 기본 레시피에 없는 재료(말차가루)가 들어감', build_analysis_input(self.version, []))
+
+    def test_warning_when_ai_misses_ingredients(self):
+        from ai.services.analysis import add_ingredient_warning
+        warned = add_ingredient_warning('건조가 부족했어요.', '건조', self.version)
+        self.assertTrue(warned.startswith('재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: 달걀흰자, 설탕, 슈가파우더, 아몬드가루). 건조'))
+        self.assertEqual(add_ingredient_warning('재료가 달라요.', '재료·배합', self.version), '재료가 달라요.')
+
+
+class AnalysisModelTests(TestCase):
+    """실패 분석만 gpt-6-luna (v9.6). GMS는 부르지 않는다."""
+
+    def test_analysis_model_ignores_gms_chat_model(self):
+        from .services.llm import analysis_model
+        with patch.dict('os.environ', {'GMS_CHAT_MODEL': 'gpt-4o-mini', 'ANALYSIS_MODEL': ''}), \
+                patch('ai.services.llm.dotenv_values', return_value={}):
+            self.assertEqual(analysis_model(), 'gpt-6-luna')
+        with patch.dict('os.environ', {'ANALYSIS_MODEL': 'model-x'}):
+            self.assertEqual(analysis_model(), 'model-x')
+
+    def test_no_temperature_for_luna(self):
+        from .services import llm
+        res = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"a": 1}'))],
+                              usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2))
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=MagicMock(return_value=res))))
+        with patch.object(llm, 'get_client', return_value=client):
+            llm.chat_json('s', 'u', 'gpt-6-luna')
+            self.assertNotIn('temperature', client.chat.completions.create.call_args.kwargs)
+            llm.chat_json('s', 'u', 'gpt-4o-mini')
+            self.assertEqual(client.chat.completions.create.call_args.kwargs['temperature'], 0.2)
+        self.assertEqual(LlmUsage.objects.filter(model='gpt-6-luna').get().credits, Decimal('0.020'))
