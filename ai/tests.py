@@ -414,7 +414,7 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.6')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.7')
         self.assertEqual(result['usage']['input_tokens'], 900)
 
     def test_clues_are_passed_through(self):
@@ -1142,6 +1142,22 @@ class AnalysisV95Tests(MacaronVersionMixin, TestCase):
         warned = add_ingredient_warning('건조가 부족했어요.', '건조', self.version)
         self.assertTrue(warned.startswith('재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: 달걀흰자, 설탕, 슈가파우더, 아몬드가루). 건조'))
         self.assertEqual(add_ingredient_warning('재료가 달라요.', '재료·배합', self.version), '재료가 달라요.')
+        self.version.ingredients = [{'name': '아몬드가루'}]  # 적다 만 기록: 이상한 재료가 없으면 경고하지 않는다
+        self.assertEqual(add_ingredient_warning('건조가 부족했어요.', '건조', self.version), '건조가 부족했어요.')
+
+    def test_chiffon_false_alarm(self):
+        """배포 시험(12/22): 달걀 4개를 적은 시폰에 '빠진 기본 재료: 노른자, 물, 바닐라, 베이킹파우더, 소금, 흰자'가 붙었다 (v9.7)."""
+        from ai.services.analysis import add_ingredient_warning, missing_core_ingredients
+        from recipes.models import Recipe
+        menu = Menu.objects.create(name='시폰케이크', category=Menu.Category.PASTRY)
+        for extra in ['바닐라', '베이킹파우더', '레몬즙']:
+            Recipe.objects.create(menu=menu, title=f'시폰 {extra}', source_type='seed', source_name='팀',
+                                  ingredients=[{'name': n} for n in ['박력분', '노른자', '흰자', '설탕', '식용유', '물', '소금', extra]])
+        page = BakingPage.objects.create(user=self.user, menu=menu, title='시폰')
+        v = Version.objects.create(page=page, version_no=1, oven_temp=170, bake_minutes=35, symptom_text='꺼짐',
+                                   ingredients=[{'name': n} for n in ['박력분', '달걀', '설탕', '식용유', '우유']])
+        self.assertEqual(missing_core_ingredients(v), [])
+        self.assertEqual(add_ingredient_warning('뒤집지 않았어요.', '팬 위치·오븐 다루기', v), '뒤집지 않았어요.')
 
 
 class AnalysisModelTests(TestCase):
