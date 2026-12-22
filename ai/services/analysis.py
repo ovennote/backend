@@ -157,7 +157,7 @@ def previous_evidence(version, variable: str = "") -> list[str]:
 
 def _ingredient_name(item) -> str:
     name = item.get("name", "") if isinstance(item, dict) else str(item)
-    return re.sub(r"\s+", "", name).replace("슈거", "슈가")
+    return re.sub(r"\s+", "", name).replace("슈거", "슈가").replace("계란", "달걀").replace("분말", "가루")
 
 
 def unusual_ingredients(version) -> list[str]:
@@ -181,6 +181,44 @@ def unusual_ingredients(version) -> list[str]:
         if name and not any(name in k or k in name for k in known):
             odd.append(_ingredient_line(item))
     return odd
+
+
+CORE_SHARE = 0.6  # 같은 메뉴 레시피의 60% 이상에 나오면 기본 재료로 본다 (v9.5)
+
+
+def missing_core_ingredients(version) -> list[str]:
+    """이 메뉴 기본 재료가 절반 이상 빠졌으면 빠진 재료 목록, 아니면 빈 목록 (v9.5).
+
+    왜: 마카롱에 고구마·감자·박력분만 넣었는데 "건조 부족"이 나왔다(배포 사이트 versions/41).
+    이상한 재료([재료 확인])를 알려 줘도 AI는 [원인 후보](태그 원인)에서만 골랐다. 그래서 빠진 기본 재료도 센다.
+    한두 개 빠진 건 사용자가 적다 만 것일 수 있어 절반 이상일 때만 본다.
+    레시피가 3개보다 적거나 사용자가 재료를 안 적었으면 검사하지 않는다.
+    """
+    from recipes.models import Recipe
+
+    recipes = [{n for n in map(_ingredient_name, ingredients or []) if n and not n.startswith("[")}  # [크림] 같은 속재료 제외
+               for ingredients in Recipe.objects.filter(menu_id=version.page.menu_id).values_list("ingredients", flat=True)]
+    mine = [n for n in map(_ingredient_name, version.ingredients) if n]
+    if len(recipes) < 3 or not mine:
+        return []
+    names = set().union(*recipes)
+    common = {n for n in names if sum(any(n in k for k in r) for r in recipes) >= CORE_SHARE * len(recipes)}
+    core = sorted(n for n in common if not any(c != n and c in n for c in common))  # 달걀흰자는 흰자로 센다
+    missing = [n for n in core if not any(n in m or m in n for m in mine)]
+    # 기본 재료가 2개뿐이면(타르트: 버터·설탕) 슈가파우더를 쓴 것만으로 절반이 빠져 보여서 3개 이상일 때만
+    return missing if len(core) >= 3 and len(missing) * 2 >= len(core) else []
+
+
+def ingredient_candidate(version) -> tuple[str, list[str]]:
+    """[원인 후보]에 넣을 재료 후보 한 줄과 빠진 기본 재료 (v9.5). 재료에 문제가 없으면 ("", [])."""
+    missing = missing_core_ingredients(version)
+    odd = [_ingredient_name(i) for i in version.ingredients if _ingredient_line(i) in unusual_ingredients(version)]
+    if missing:
+        extra = f" 기본 레시피에 없는 {', '.join(odd)}이(가) 들어감" if odd else ""
+        return f"재료·배합: 기본 재료({', '.join(missing)})가 빠짐.{extra}", missing
+    if odd:
+        return f"재료·배합: 기본 레시피에 없는 재료({', '.join(odd)})가 들어감", []
+    return "", []
 
 
 def menu_symptoms(version) -> list[tuple[str, str]]:
@@ -228,6 +266,14 @@ def add_photo_symptoms(cause: str, photo_symptoms: list[str]) -> str:
     return f"{cause} 사진에서는 태그에 없는 {listed}도 보여요."
 
 
+def add_ingredient_warning(cause: str, cause_variable: str, version) -> str:
+    """기본 재료가 절반 이상 빠졌는데 AI가 재료를 원인으로 안 골랐으면 원인 앞에 한 문장 붙인다 (v9.5 안전망)."""
+    missing = missing_core_ingredients(version)
+    if not missing or canonical_variable(cause_variable) == "재료·배합":
+        return cause
+    return f"재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: {', '.join(missing)}). {cause}"
+
+
 def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) -> str:
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
@@ -246,6 +292,11 @@ def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) ->
     words_part = "[사용자가 직접 적은 말]\n" + "\n".join(f"- {w}" for w in words) + "\n\n" if words else ""
     guesses = [f"사용자 짐작: {w}" for w in words if re.search(r"것 같|때문|탓|그런가", w)]
     causes = guesses + tag_values(version, "causes")  # 지시문만으로는 AI가 사용자 짐작을 후보에 안 넣었다
+    ingredient, missing = ingredient_candidate(version)
+    if ingredient:
+        # v9.5: 기본 재료가 많이 빠졌으면 맨 앞(실험: 맨 앞에 넣으니 "건조 부족" → 재료로 바뀜).
+        # 이상한 재료만 있으면 맨 뒤. 맛을 더하는 재료(말차가루 등)까지 맨 앞에 두면 AI가 그걸 고를까 봐
+        causes = [ingredient] + causes if missing else causes + [ingredient]
     causes_part = "[원인 후보]\n" + "\n".join(f"- {c}" for c in causes) + "\n\n" if causes else ""
     return (
         f"[버전 정보]\n{build_version_info(version)}\n\n"
@@ -634,6 +685,7 @@ def analyze_version(version) -> dict:
                 result["improvement_items"] = [{"variable": "", "change": fallback, "reason": "참고자료의 개선 방법"}]
         # v9.2: 검문소를 다 지난 뒤에 붙인다(증상 낱말이 원인 변수 짐작에 섞이지 않게)
         result["cause"] = add_photo_symptoms(result["cause"], photo_symptoms)
+        result["cause"] = add_ingredient_warning(result["cause"], result["cause_variable"], version)
     return {
         **result, "clues": clues, "photo_symptoms": photo_symptoms, "dropped_improvements": dropped, "sources": knowledge, "photo_count": len(images),
         "photo_ids": [pk for pk, _ in photo_items],
