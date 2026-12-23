@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from bakings.models import BakingPage, Menu, Version
 
-from .chat_draft import DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, build_draft_input, parse_draft, split_sugar_total
+from .chat_draft import DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, build_draft_input, parse_draft, split_by_ratio
 from .models import ChatMessage, ChatSession
 from .services.llm import LLMError
 
@@ -98,7 +98,7 @@ class DraftHelperTests(SimpleTestCase):
         ]:
             with self.subTest(dialogue=dialogue, name=name):
                 self.assertEqual(self.amounts(dialogue, (name, 94)), split)
-        got = self.sugar('설탕류를 110g에서 94g으로', ('설탕', 94), ('버터', 90))
+        got = self.sugar('설탕류를 110g에서 94g으로, 버터는 90g으로', ('설탕', 94), ('버터', 90))
         self.assertEqual([(s['field'], s['before'], s['after']) for s in got],
                          [('버터', 100, 90), ('황설탕', 80, 68), ('설탕', 30, 26)])
         self.assertEqual(got[1]['reason'], '설탕 합계 110g → 94g. 덜 묽어져요')
@@ -117,8 +117,39 @@ class DraftHelperTests(SimpleTestCase):
         self.assertEqual(self.amounts('', ('설탕류', 70), ingredients=[{'name': '버터', 'amount': 1, 'unit': 'g'}]), {})
         self.assertEqual(self.amounts('', ('설탕류', 110)), {})  # 지금과 같은 합계
         for total in range(1, 200):
-            self.assertEqual(sum(split_sugar_total(total, {'황설탕': 80, '설탕': 30, '슈가파우더': 7}).values()), total)
-        self.assertEqual(split_sugar_total(9.5, {'황설탕': 8, '설탕': 3}), {'황설탕': 6.9, '설탕': 2.6})
+            self.assertEqual(sum(split_by_ratio(total, {'황설탕': 80, '설탕': 30, '슈가파우더': 7}).values()), total)
+        self.assertEqual(split_by_ratio(9.5, {'황설탕': 8, '설탕': 3}), {'황설탕': 6.9, '설탕': 2.6})
+
+    def test_values_not_in_dialogue_are_dropped(self):
+        """진짜 AI 시험에서 나온 답: 설탕 이야기만 했는데 지시서 예시의 165℃를 베꼈다"""
+        base = version(ingredients=[{'name': '황설탕', 'amount': 80, 'unit': 'g'}, {'name': '설탕', 'amount': 30, 'unit': 'g'}])
+        answer = {'bake': {'ovenTemp': {'value': 165}, 'bakeMinutes': {'value': 11}, 'restMinutes': {'value': 0},
+                           'restType': {'value': '휴지'}},
+                  'ingredients': [{'name': '설탕류', 'amount': 94, 'unit': 'g'}, {'name': '버터', 'amount': 90, 'unit': 'g'}]}
+        got = parse_draft(answer, base, '너무 달고 퍼져요.\n설탕류를 110g에서 94g으로 줄여 보세요.')
+        self.assertEqual([(s['field'], s['after']) for s in got], [('황설탕', 68), ('설탕', 26)])
+        self.assertEqual(parse_draft({'ingredients': [{'name': '설탕류', 'amount': 90, 'unit': 'g'}]}, base, '설탕류를 94g으로'), [])
+
+    def test_values_said_in_dialogue_are_kept(self):
+        for dialogue, field, value in [
+            ('165℃로 낮춰요', 'ovenTemp', 165), ('175 → 165℃', 'ovenTemp', 165), ('165도로 구워요', 'ovenTemp', 165),
+            ('10℃ 낮춰 보세요', 'ovenTemp', 165), ('5~10℃ 낮춰 보세요', 'ovenTemp', 170), ('온도는 165로', 'ovenTemp', 165),
+            ('11분만 구워요', 'bakeMinutes', 11), ('2분 줄여요', 'bakeMinutes', 10),
+            ('1시간 휴지', 'restMinutes', 60), ('한 시간 반 휴지', 'restMinutes', 90), ('1시간 20분 휴지', 'restMinutes', 80),
+        ]:
+            with self.subTest(dialogue=dialogue):
+                got = parse_draft({'bake': {field: {'value': value}}}, version(), dialogue)
+                self.assertEqual([(s['field'], s['after']) for s in got], [(field, value)])
+        for dialogue, field in [('설탕을 10g 줄여요', 'ovenTemp'), ('10분 더 구워요', 'ovenTemp'), ('165g', 'ovenTemp')]:
+            with self.subTest(dialogue=dialogue):
+                self.assertEqual(parse_draft({'bake': {field: {'value': 165}}}, version(), dialogue), [])
+        for dialogue in ['버터를 90g으로', '버터를 10g 줄여요', '버터를 10% 줄여요', '버터 90그램']:
+            with self.subTest(dialogue=dialogue):
+                got = parse_draft({'ingredients': [{'name': '버터', 'amount': 90, 'unit': 'g'}]}, version(), dialogue)
+                self.assertEqual([(s['field'], s['after']) for s in got], [('버터', 90)])
+        rest = {'bake': {'restType': {'value': '건조'}}}
+        self.assertEqual(len(parse_draft(rest, version(), '30분 말려 주세요')), 1)
+        self.assertEqual(parse_draft(rest, version(), '냉장 휴지해요'), [])
 
     def test_parse_limits_and_shape(self):
         many = {'ingredients': [{'name': f'재료{i}', 'amount': i, 'reason': '가' * 200} for i in range(20)]}
@@ -145,7 +176,7 @@ class ChatDraftApiTests(TestCase):
                                    ingredients=INGREDIENTS)
         self.latest = self.page.versions.get(version_no=2)
         self.session = ChatSession.objects.create(user=self.user, title='쿠키가 퍼져요')
-        self.say('쿠키가 퍼져요', '165℃로 낮추고 30분 휴지해 보세요')
+        self.say('쿠키가 퍼져요', '165℃로 낮추고 30분 휴지, 버터는 90g으로 해 보세요')
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 

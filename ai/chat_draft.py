@@ -3,8 +3,8 @@
 몽실이와 이야기하다 '이 대화로 기록하기'를 누르면, 대화에서 정한 바꿀 값(굽기 온도·시간·휴지·재료 양)을
 기준 버전(기록할 페이지의 최근 버전)과 나란히 놓고 제안한다. 화면은 제안을 보여 주기만 하고,
 사용자가 눌러야 입력칸에 들어간다(AI가 숫자를 잘못 뽑아도 기록이 바로 틀어지지 않게).
-- 대화에 없는 값은 만들지 않는다(지시서 + 서버 검사). 범위 밖·모양이 틀린 제안은 버린다
-- "설탕류 110g → 94g"처럼 합계로 말한 제안은 지금 기록의 설탕 종류별로 나눠서 제안한다(split_sugar_total)
+- 대화에 없는 값은 만들지 않는다(지시서 + 서버 검사 _in_dialogue). 범위 밖·모양이 틀린 제안은 버린다
+- "설탕류 110g → 94g"처럼 합계로 말한 제안은 지금 기록의 설탕 종류별로 나눠서 제안한다(split_by_ratio)
 - GMS 1회(실패하면 1회 재시도) → 그래도 실패하면 DraftFailed (502)
 - LLM_MOCK이면 GMS를 부르지 않고 기준 버전으로 테스트 제안을 만든다(크레딧 0)
 """
@@ -95,6 +95,53 @@ def _reason(item) -> str:
     return _clip(reason, DRAFT_REASON_MAX) if isinstance(reason, str) and reason.strip() else ''
 
 
+_NUM = r'\d+(?:\.\d+)?'
+_NUMS = rf'(?:{_NUM}\s*(?:~|-|→|->|에서|부터)\s*)*{_NUM}'  # "5~10분", "170 → 160℃"처럼 단위를 끝에 한 번만 쓴 것까지
+NUMBER_KINDS = [  # (종류, 찾는 모양). 앞에서 찾은 글자는 지우고 다음 종류를 찾는다
+    ('temp', re.compile(rf'({_NUMS})\s*(?:℃|°C|도(?!우))')),
+    ('hour', re.compile(rf'({_NUMS})\s*시간(?:\s*({_NUM})\s*분|\s*(반))?')),
+    ('time', re.compile(rf'({_NUMS})\s*분(?!의)')),
+    ('percent', re.compile(rf'({_NUMS})\s*(?:%|퍼센트|프로)')),
+    ('amount', re.compile(rf'({_NUMS})\s*(?:kg|g|그램|ml|mL|L|리터|개|큰술|작은술|스푼|컵|꼬집|방울)')),
+    ('bare', re.compile(rf'({_NUMS})')),
+]
+KOREAN_HOURS = {'한': '1', '두': '2', '세': '3', '네': '4'}
+REST_WORDS = {'휴지': ('휴지', '냉장', '숙성'), '발효': ('발효',), '건조': ('건조', '말리', '말려')}
+
+
+def _dialogue_numbers(dialogue: str) -> dict:
+    """대화에 나온 숫자를 종류별로 모은다. 예: "165℃로 1시간 반" → temp {165}, time {90}"""
+    text = re.sub(r'(한|두|세|네)\s*시간', lambda m: f'{KOREAN_HOURS[m[1]]}시간', dialogue)
+    found = {kind: set() for kind, _ in NUMBER_KINDS}
+    for kind, pattern in NUMBER_KINDS:
+        for match in pattern.finditer(text):
+            values = [_number(n) for n in re.findall(_NUM, match[1])]
+            if kind == 'hour':  # 기록 칸은 분이라 분으로 바꾼다
+                extra = _number(match[2]) if match[2] else 30 if match[3] else 0
+                found['time'] |= {_number(v * 60) for v in values} | {_number(values[-1] * 60 + extra)}
+            else:
+                found[kind] |= set(values)
+        text = pattern.sub(' ', text)
+    return found
+
+
+def _in_dialogue(value, before, kind: str, numbers: dict | None) -> bool:
+    """제안한 값이 대화에서 나온 값인가. 바꿀 값이 그대로 있거나("165℃로"), 바꾼 폭이 있으면("10℃ 낮춰요") 맞다고 본다.
+
+    왜: 진짜 AI 시험에서 설탕 이야기만 했는데 지시서 예시를 베낀 "굽기 온도 165℃"가 제안에 섞였다.
+    numbers가 None이면(대화를 안 준 경우) 검사하지 않는다.
+    """
+    if numbers is None:
+        return True
+    said = numbers[kind] | numbers['bare']
+    if value in said:
+        return True
+    if not before:
+        return False
+    gap = abs(value - before)
+    return _number(gap) in said or any(abs(gap * 100 / before - p) <= 1 for p in numbers['percent'])
+
+
 def _is_sugar(name: str) -> bool:
     return any(word in name.replace(' ', '') for word in SUGAR_WORDS)
 
@@ -132,14 +179,14 @@ def _is_sugar_total(name: str, amount, unit: str, sugars: dict, dialogue: str) -
     return False
 
 
-def split_sugar_total(total, sugars: dict) -> dict:
+def split_by_ratio(total, amounts: dict) -> dict:
     """합계를 지금 비율대로 나눈다. 예: 94, {'황설탕': 80, '설탕': 30} → {'황설탕': 68, '설탕': 26}
 
     반올림해도 더하면 꼭 합계가 되게, 버린 소수가 큰 재료부터 남은 양을 1씩(소수 기록이면 0.1씩) 더 준다.
     """
-    scale = 1 if all(isinstance(v, int) for v in [total, *sugars.values()]) else 10
-    target, base_total = round(total * scale), sum(sugars.values())
-    exact = {name: target * amount / base_total for name, amount in sugars.items()}
+    scale = 1 if all(isinstance(v, int) for v in [total, *amounts.values()]) else 10
+    target, base_total = round(total * scale), sum(amounts.values())
+    exact = {name: target * amount / base_total for name, amount in amounts.items()}
     parts = {name: int(value) for name, value in exact.items()}
     by_rest = sorted(exact, key=lambda name: exact[name] - parts[name], reverse=True)
     for name in by_rest[:target - sum(parts.values())]:
@@ -147,7 +194,7 @@ def split_sugar_total(total, sugars: dict) -> dict:
     return {name: _number(value / scale) for name, value in parts.items()}
 
 
-def _split_sugar_items(items: list, base: dict, dialogue: str) -> list:
+def _split_sugar_items(items: list, base: dict, dialogue: str, numbers: dict | None = None) -> list:
     """AI가 고른 재료 중 설탕 합계를 설탕 종류별 제안으로 바꾼다. 나머지는 그대로 둔다."""
     totals, others = [], []
     for item in items:
@@ -169,16 +216,18 @@ def _split_sugar_items(items: list, base: dict, dialogue: str) -> list:
     if not totals or named or not totals[0][3]:
         return others
     item, amount, unit, sugars = totals[0]
+    if not _in_dialogue(amount, sum(sugars.values()), 'amount', numbers):
+        return others
     note = f'설탕 합계 {_number(sum(sugars.values()))}{unit} → {amount}{unit}'
     reason = f'{note}. {_reason(item)}'.strip() if len(sugars) > 1 else _reason(item)
-    return others + [{'name': name, 'amount': part, 'unit': unit, 'reason': reason}
-                     for name, part in split_sugar_total(amount, sugars).items()]
+    return others + [{'name': name, 'amount': part, 'unit': unit, 'reason': reason, 'calculated': True}
+                     for name, part in split_by_ratio(amount, sugars).items()]
 
 
 def parse_draft(data, version=None, dialogue='') -> list[dict]:
     """AI 답 → 화면에 보여 줄 제안 목록. 전체 모양이 틀리면 ValueError, 항목 하나가 틀리면 그 항목만 버린다.
 
-    dialogue는 대화 원문. 설탕 제안이 합계인지 확인할 때 쓴다.
+    dialogue는 대화 원문. 대화에 없는 값을 버리고, 설탕 제안이 합계인지 확인할 때 쓴다.
     AI 답: {"bake": {"ovenTemp": {"value": 165, "reason": "…"}, "restType": {"value": "휴지", …}},
             "ingredients": [{"name": "버터", "amount": 90, "unit": "g", "reason": "…"}]}
     """
@@ -190,6 +239,7 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
         raise ValueError('bake·ingredients 모양이 틀렸습니다.')
 
     base = _base_values(version)
+    numbers = _dialogue_numbers(dialogue) if dialogue else None
     suggestions = []
 
     for field, (label, unit, low, high) in BAKE_FIELDS.items():
@@ -198,19 +248,22 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
         if not isinstance(value, int) or not low <= value <= high:
             continue
         before = base['bake'].get(field)
-        if before == value:
+        if before == value or (field == 'restMinutes' and not before and not value):  # 휴지 없음 → 0분은 그대로다
+            continue
+        if not _in_dialogue(value, before, 'temp' if field == 'ovenTemp' else 'time', numbers):
             continue
         suggestions.append({'kind': 'bake', 'field': field, 'label': label, 'unit': unit,
                             'before': before, 'after': value, 'reason': _reason(item)})
 
     item = bake.get('restType')
     rest_type = item.get('value') if isinstance(item, dict) else None
-    if rest_type in REST_TYPES and rest_type != base['bake'].get('restType'):
+    said_rest = not dialogue or any(word in dialogue for word in REST_WORDS.get(rest_type, ()))
+    if rest_type in REST_TYPES and rest_type != base['bake'].get('restType') and said_rest:
         suggestions.append({'kind': 'bake', 'field': 'restType', 'label': '휴지 종류', 'unit': '',
                             'before': base['bake'].get('restType'), 'after': rest_type, 'reason': _reason(item)})
 
     seen = set()
-    for item in _split_sugar_items(ingredients, base['ingredients'], dialogue):
+    for item in _split_sugar_items(ingredients, base['ingredients'], dialogue, numbers):
         if not isinstance(item, dict) or not isinstance(item.get('name'), str):
             continue
         name = item['name'].strip()
@@ -224,6 +277,9 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
         if before and not unit:
             unit = before['unit']  # "버터 90으로"처럼 단위를 빼먹으면 지금 단위를 그대로
         if before and before['amount'] == amount and before['unit'] == unit:
+            continue
+        # 합계를 나눈 값은 우리 코드가 계산한 것이라 대화에 그 숫자가 없다
+        if not item.get('calculated') and not _in_dialogue(amount, before and before['amount'], 'amount', numbers):
             continue
         seen.add(name)
         suggestions.append({'kind': 'ingredient', 'field': name, 'label': name, 'unit': unit,

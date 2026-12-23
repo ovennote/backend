@@ -1,4 +1,4 @@
-"""챗봇 도구 4개 (OVENOTE-107).
+"""챗봇 도구 5개 (OVENOTE-107).
 
 요리사가 필요할 때만 냉장고·레시피북·온도계를 꺼내 쓰듯, 챗봇도 필요할 때만 도구를 쓴다.
   TOOLS    = AI에게 보여 주는 도구 설명서 (OpenAI tools 형식)
@@ -60,6 +60,24 @@ TOOLS = [
         "사용자 본인의 기록 하나를 재료·과정까지 자세히 본다. version_id는 get_my_bake_history 결과에서 얻는다.",
         {"version_id": {"type": "integer", "description": "기록 번호"}},
         ["version_id"],
+    ),
+    _tool(
+        "calculate_ingredient_amounts",
+        "재료 양을 줄이거나 늘렸을 때의 새 양을 정확히 계산한다. 재료 양을 바꾸라고 숫자로 말하기 전에 반드시 쓴다. "
+        "여러 재료(예: 황설탕과 설탕)를 함께 바꾸면 지금 비율대로 나눠 준다. change, new_total, percent 중 하나만 쓴다.",
+        {
+            "ingredients": {
+                "type": "array", "description": "바꿀 재료와 지금 양. 단위가 같은 것끼리만",
+                "items": {"type": "object", "properties": {
+                    "name": {"type": "string"}, "amount": {"type": "number", "description": "지금 양"}},
+                    "required": ["name", "amount"]},
+            },
+            "unit": {"type": "string", "description": "단위 (기본 g)"},
+            "change": {"type": "number", "description": "합쳐서 바꿀 양. 줄이면 음수. 예: 모두 합쳐 5g 줄이면 -5"},
+            "new_total": {"type": "number", "description": "바꾼 뒤 합계"},
+            "percent": {"type": "number", "description": "바꿀 비율(%). 줄이면 음수"},
+        },
+        ["ingredients"],
     ),
     _tool(
         "get_current_weather",
@@ -166,12 +184,55 @@ def get_current_weather(user):
     return {"location": "서울(기본 지역)", "temperature": data["temperature"], "humidity": data["humidity"]}
 
 
+# ---- 재료 양 계산 ----
+
+def calculate_ingredient_amounts(user, ingredients, unit="g", change=None, new_total=None, percent=None):
+    """재료 양을 바꾼 결과를 코드가 계산한다. AI는 이 숫자를 그대로 말하기만 한다.
+
+    왜: 진짜 AI 시험에서 몽실이가 "설탕류를 10g 줄여 황설탕 70g, 설탕 20g으로"라고 했다. 실제로는 20g이 준다.
+    """
+    from ai.chat_draft import split_by_ratio
+
+    amounts = {}
+    for item in ingredients if isinstance(ingredients, list) else []:
+        name = str(item.get("name") or "").strip() if isinstance(item, dict) else ""
+        amount = float(item.get("amount") or 0) if name else 0
+        if not name or name in amounts or not 0 < amount <= 100000:
+            return {"error": "재료마다 이름과 지금 양(0보다 큰 숫자)을 한 번씩만 넣어 주세요"}
+        amounts[name] = int(amount) if amount.is_integer() else amount
+    given = [v for v in (change, new_total, percent) if v is not None]
+    if not amounts or len(given) != 1:
+        return {"error": "재료와, change·new_total·percent 중 하나만 넣어 주세요"}
+
+    before = sum(amounts.values())
+    if new_total is not None:
+        after = float(new_total)
+    elif change is not None:
+        after = before + float(change)
+    else:
+        after = before * (1 + float(percent) / 100)
+    if not 0 <= after <= 100000:
+        return {"error": "바꾼 뒤 양이 0보다 작거나 너무 커요"}
+    whole = all(isinstance(v, int) for v in amounts.values()) and (percent is not None or after.is_integer())
+    after = round(after) if whole else round(after, 1)  # 저울로 잴 수 있게 1g(소수 기록이면 0.1g) 단위로
+
+    parts = split_by_ratio(after, amounts)
+    gap = round(after - before, 1)
+    move = "그대로예요" if not gap else f"{abs(gap):g}{unit} {'줄어요' if gap < 0 else '늘어요'}"
+    return {
+        "total": f"{before:g}{unit} → {after:g}{unit} ({move})",
+        "ingredients": [f"{name} {amount:g}{unit} → {parts[name]:g}{unit}" for name, amount in amounts.items()],
+        "note": "이 숫자를 그대로 말하세요. 다시 계산하지 마세요.",
+    }
+
+
 # ---- AI가 부르면 실행하기 ----
 
 RUNNERS = {
     "search_baking_knowledge": search_baking_knowledge,
     "get_my_bake_history": get_my_bake_history,
     "get_my_version_detail": get_my_version_detail,
+    "calculate_ingredient_amounts": calculate_ingredient_amounts,
     "get_current_weather": get_current_weather,
 }
 
