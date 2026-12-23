@@ -57,7 +57,7 @@ class LoadRecipesCommandTests(TestCase):
         self.assertEqual(macaron.menu, Menu.objects.get(name='마카롱'))
         self.assertEqual(macaron.oven_temp, 150)
         self.assertEqual(macaron.rest_type, Version.RestType.DRY)
-        self.assertEqual(macaron.source_name, '팀 직접 입력')
+        self.assertEqual(macaron.source_name, 'OVENOTE 제공')
         self.assertEqual(macaron.source_url, '')
 
         youtube = Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).first()
