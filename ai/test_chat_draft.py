@@ -12,7 +12,9 @@ from rest_framework.test import APIClient
 
 from bakings.models import BakingPage, Menu, Version
 
-from .chat_draft import DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, build_draft_input, parse_draft, split_by_ratio
+from .chat_draft import (
+    DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, MOCK_STEPS, build_draft_input, parse_draft, parse_steps, split_by_ratio,
+)
 from .models import ChatMessage, ChatSession
 from .services.llm import LLMError
 
@@ -181,6 +183,45 @@ class DraftHelperTests(SimpleTestCase):
                 parse_draft(bad, None)
 
 
+class DraftStepsTests(SimpleTestCase):
+    """대화에 나온 만드는 순서 → 과정 칸 (OVENOTE-202)"""
+
+    DIALOGUE = ('나: 마카롱 만드는 순서 알려 주세요\n'
+                '몽실이: 1. 아몬드가루와 슈가파우더를 체 쳐요 2. 흰자에 설탕을 세 번 나눠 넣고 머랭을 올려요 '
+                '3. 가루를 넣고 마카로나주해요 4. 짜서 30분 말린 뒤 150℃에서 14분 구워요')
+
+    def test_steps_from_dialogue(self):
+        data = {'steps': ['1. 아몬드가루와 슈가파우더를 체 쳐요', '2) 흰자에 설탕을 세 번 나눠 넣고 머랭을 올려요',
+                          '- 가루를 넣고 마카로나주해요', '짜서 30분 말린 뒤 150℃에서 14분 구워요', '  ']}
+        self.assertEqual(parse_steps(data, None, self.DIALOGUE), [
+            '아몬드가루와 슈가파우더를 체 쳐요', '흰자에 설탕을 세 번 나눠 넣고 머랭을 올려요',
+            '가루를 넣고 마카로나주해요', '짜서 30분 말린 뒤 150℃에서 14분 구워요',
+        ])
+
+    def test_made_up_steps_are_dropped(self):
+        data = {'steps': ['아몬드가루와 슈가파우더를 체 쳐요', '버터를 실온에 두어 부드럽게 풀어요',
+                          '가루를 넣고 마카로나주해요', '완성된 쿠키를 식힘망에서 식혀요']}
+        self.assertEqual(parse_steps(data, None, self.DIALOGUE), ['아몬드가루와 슈가파우더를 체 쳐요', '가루를 넣고 마카로나주해요'])
+        # 대화에 순서가 없으면 지어낸 단계가 하나만 남아도 순서로 보지 않는다
+        self.assertEqual(parse_steps({'steps': ['버터와 설탕을 섞어요', '아몬드가루와 슈가파우더를 체 쳐요']},
+                                     None, '쿠키가 퍼져요. 아몬드가루와 슈가파우더를 체 쳐요'), [])
+
+    def test_current_steps_count_as_source(self):
+        base = version(steps=['버터와 설탕을 크림처럼 섞어요', '달걀을 나눠 넣어요', '가루를 넣고 반죽해요'])
+        data = {'steps': ['버터와 설탕을 크림처럼 섞어요', '달걀을 나눠 넣어요', '반죽을 냉장고에서 30분 휴지해요', '가루를 넣고 반죽해요']}
+        got = parse_steps(data, base, '반죽을 냉장고에서 30분 휴지해 보세요')
+        self.assertEqual(len(got), 4)
+        self.assertIn('과정: 1) 버터와 설탕을 크림처럼 섞어요 / 2) 달걀을 나눠 넣어요', build_draft_input([], base))
+
+    def test_bad_shapes_give_no_steps(self):
+        for data in [{}, {'steps': None}, {'steps': '섞어요'}, {'steps': [1, None, {'a': 1}]}, [], None]:
+            self.assertEqual(parse_steps(data, None, self.DIALOGUE), [])
+        long = {'steps': ['아몬드가루와 슈가파우더를 체 쳐요' * 20, '가루를 넣고 마카로나주해요', '가루를 넣고 마카로나주해요']}
+        got = parse_steps(long, None, self.DIALOGUE * 20)
+        self.assertEqual((len(got), len(got[0])), (2, 200))
+        self.assertEqual(parse_steps({'steps': MOCK_STEPS}, None), MOCK_STEPS)  # 대화가 없으면(LLM_MOCK) 검사하지 않는다
+
+
 @override_settings(LLM_MOCK='')
 class ChatDraftApiTests(TestCase):
     def setUp(self):
@@ -230,6 +271,17 @@ class ChatDraftApiTests(TestCase):
         self.assertEqual([(s['field'], s['before'], s['after']) for s in body['suggestions']],
                          [('ovenTemp', 175, 165), ('restMinutes', None, 30), ('restType', None, '휴지'),
                           ('버터', 100, 90)])
+
+    def test_steps_in_response(self):
+        self.say('만드는 순서도 알려 주세요', '버터와 설탕을 섞고, 달걀을 넣은 뒤, 가루를 넣어 반죽해요')
+        answer = {**ANSWER, 'steps': ['버터와 설탕을 섞어요', '달걀을 넣어요', '가루를 넣어 반죽해요']}
+        res, chat = self.post({'pageId': self.page.pk}, answer=answer)
+        self.assertEqual(res.json()['steps'], ['버터와 설탕을 섞어요', '달걀을 넣어요', '가루를 넣어 반죽해요'])
+        self.assertIn('과정: 없음', chat.call_args.args[1])
+        # 과정이 없는 답(예전 모양)도 그대로 받는다
+        cache.clear()
+        res, _ = self.post({'pageId': self.page.pk})
+        self.assertEqual((res.status_code, res.json()['steps']), (200, []))
 
     def test_without_page_uses_session_version_or_none(self):
         res, _ = self.post()
@@ -312,3 +364,4 @@ class ChatDraftApiTests(TestCase):
         self.assertEqual(got, [('ovenTemp', 175, 165), ('restMinutes', None, 30), ('restType', None, '휴지'),
                                ('버터', 100, 90)])
         self.assertTrue(res.json()['suggestions'][0]['reason'].startswith('[테스트 제안]'))
+        self.assertEqual(res.json()['steps'], MOCK_STEPS)

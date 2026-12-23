@@ -7,6 +7,7 @@
 - "설탕류 110g → 94g"처럼 합계로 말한 제안은 지금 기록의 설탕 종류별로 나눠서 제안한다(split_by_ratio)
 - GMS 1회(실패하면 1회 재시도) → 그래도 실패하면 DraftFailed (502)
 - LLM_MOCK이면 GMS를 부르지 않고 기준 버전으로 테스트 제안을 만든다(크레딧 0)
+- OVENOTE-202: 대화에 만드는 순서가 나오면 과정(steps)도 고른다. 대화·지금 기록에 없는 단계는 버린다(parse_steps)
 """
 import logging
 import re
@@ -21,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 DRAFT_MAX_SUGGESTIONS = 10   # 화면에 늘어놓을 최대 제안 수
 DRAFT_REASON_MAX = 80        # 제안 이유 최대 글자 수
+DRAFT_MAX_STEPS = 30         # 과정 최대 줄 수 (bakings.serializers.VERSION_MAX_STEPS)
+DRAFT_STEP_MAX = 200         # 과정 한 줄 최대 글자 수 (기록 칸은 500자까지지만 대화에서 고른 단계는 짧게)
+DRAFT_STEP_GROUNDED = 0.5    # 단계 글자 쌍 중 대화·지금 기록에 있어야 하는 비율
 
 # 굽기 칸: (이름, 단위, 최솟값, 최댓값) — bakings.serializers.BakeSerializer와 같은 범위
 BAKE_FIELDS = {
@@ -83,6 +87,8 @@ def build_draft_input(messages, version) -> str:
             for i in version.ingredients or [] if i.get('name')
         ]
         lines.append('재료: ' + (', '.join(ingredients) if ingredients else '없음'))
+        steps = _base_steps(version)
+        lines.append('과정: ' + (' / '.join(f'{i}) {step}' for i, step in enumerate(steps, 1)) if steps else '없음'))
     lines += ['', '[대화]']
     for message in messages[-SUMMARY_MAX_MESSAGES:]:
         who = '나' if message.role == 'user' else '몽실이'
@@ -263,6 +269,46 @@ def _split_sugar_items(items: list, base: dict, dialogue: str, numbers: dict | N
                      for name, part in parts.items()]
 
 
+def _base_steps(version) -> list[str]:
+    if version is None:
+        return []
+    return [str(step).strip() for step in version.steps or [] if str(step).strip()]
+
+
+STEP_NUMBER = re.compile(r'^\s*(?:\d+\s*[.)]|\(\d+\)|[①-⑳]|[-•·*])\s*')
+
+
+def _pairs(text: str) -> set:
+    """글자 쌍 모음 (띄어쓰기·문장부호 무시). 단계가 대화에 있던 말인지 볼 때 쓴다"""
+    text = re.sub(r'[^0-9A-Za-z가-힣]', '', text)
+    return {text[i:i + 2] for i in range(len(text) - 1)}
+
+
+def parse_steps(data, version=None, dialogue='') -> list[str]:
+    """AI 답의 steps → 과정 칸에 넣을 줄 목록. 모양이 틀리면 과정만 빈 목록으로 둔다(값 제안은 살린다).
+
+    왜 검사하나: 대화에 순서가 없는데 AI가 흔한 만드는 법을 지어낼 수 있다.
+    단계마다 글자 쌍의 절반 이상이 대화나 지금 기록의 과정에 있어야 남긴다. 남은 단계가 2개보다 적으면 순서로 보지 않는다.
+    dialogue가 비면(LLM_MOCK) 검사하지 않는다.
+    """
+    steps = data.get('steps') if isinstance(data, dict) else None
+    if not isinstance(steps, list):
+        return []
+    source = _pairs(dialogue + ''.join(_base_steps(version))) if dialogue else None
+    kept = []
+    for step in steps[:DRAFT_MAX_STEPS]:
+        if not isinstance(step, str):
+            continue
+        text = _clip(STEP_NUMBER.sub('', step).strip(), DRAFT_STEP_MAX)
+        pairs = _pairs(text)
+        if not pairs or text in kept:
+            continue
+        if source is not None and len(pairs & source) < len(pairs) * DRAFT_STEP_GROUNDED:
+            continue
+        kept.append(text)
+    return kept if len(kept) >= 2 else []
+
+
 def parse_draft(data, version=None, dialogue='') -> list[dict]:
     """AI 답 → 화면에 보여 줄 제안 목록. 전체 모양이 틀리면 ValueError, 항목 하나가 틀리면 그 항목만 버린다.
 
@@ -336,11 +382,15 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
     return suggestions[:DRAFT_MAX_SUGGESTIONS]
 
 
+MOCK_STEPS = ['[테스트 과정] 재료를 모두 계량해요', '[테스트 과정] 반죽을 섞어요', '[테스트 과정] 예열한 오븐에 구워요']
+
+
 def _mock_draft(version) -> dict:
-    """LLM_MOCK: 기준 버전에서 온도 −10℃, 휴지 +30분, 첫 재료 −10%. 기준이 없으면 170℃ · 12분"""
+    """LLM_MOCK: 기준 버전에서 온도 −10℃, 휴지 +30분, 첫 재료 −10%. 기준이 없으면 170℃ · 12분. 과정은 테스트 3줄"""
     if version is None:
         return {'bake': {'ovenTemp': {'value': 170, 'reason': '[테스트 제안] 실제 AI 제안이 아니에요.'},
-                         'bakeMinutes': {'value': 12, 'reason': '[테스트 제안] 실제 AI 제안이 아니에요.'}}}
+                         'bakeMinutes': {'value': 12, 'reason': '[테스트 제안] 실제 AI 제안이 아니에요.'}},
+                'steps': MOCK_STEPS}
     data = {
         'bake': {
             'ovenTemp': {'value': max(1, version.oven_temp - 10), 'reason': '[테스트 제안] 온도를 조금 낮춰 봐요.'},
@@ -348,6 +398,7 @@ def _mock_draft(version) -> dict:
                             'reason': '[테스트 제안] 휴지를 30분 더 해 봐요.'},
         },
         'ingredients': [],
+        'steps': MOCK_STEPS,
     }
     if not version.rest_type:
         data['bake']['restType'] = {'value': '휴지', 'reason': '[테스트 제안] 냉장 휴지예요.'}
@@ -358,10 +409,11 @@ def _mock_draft(version) -> dict:
     return data
 
 
-def suggest_draft(session, messages, version) -> list[dict]:
-    """제안 목록. messages는 오래된 순, 1개 이상. version은 기준 버전(없으면 None)"""
+def suggest_draft(session, messages, version) -> dict:
+    """{'suggestions': 값 제안 목록, 'steps': 과정 줄 목록}. messages는 오래된 순, 1개 이상. version은 기준 버전(없으면 None)"""
     if settings.LLM_MOCK:
-        return parse_draft(_mock_draft(version), version)
+        data = _mock_draft(version)
+        return {'suggestions': parse_draft(data, version), 'steps': parse_steps(data, version)}
 
     from .services.llm import LLMError, chat_json
     from .services.prompts import CHAT_DRAFT_SYSTEM
@@ -372,7 +424,7 @@ def suggest_draft(session, messages, version) -> list[dict]:
     for _ in range(2):
         try:
             data, _usage = chat_json(CHAT_DRAFT_SYSTEM, user_input, feature='draft', account=session.user)
-            return parse_draft(data, version, dialogue)
+            return {'suggestions': parse_draft(data, version, dialogue), 'steps': parse_steps(data, version, dialogue)}
         except (LLMError, ValueError) as e:
             last_error = e
             logger.warning('기록 초안 제안 실패(session=%s): %s', session.pk, e)
