@@ -117,7 +117,7 @@ class LoadRecipesCommandTests(TestCase):
                 ],
                 'steps': ['섞는다', '  ', '굽는다'],
                 'bake': {'ovenTemp': 170, 'bakeMinutes': 12, 'restMinutes': 60, 'restType': '냉장'},
-                'source': '팀 직접 입력', 'verified': True,
+                'source': 'OVENOTE 제공', 'verified': True,
             }])
             youtube = write_json(tmp, 'yt.json', [
                 {'skipped': True, 'sourceUrl': 'https://www.youtube.com/watch?v=skip'},
@@ -170,11 +170,11 @@ class RecipeApiTests(APITestCase):
             oven_temp=150, bake_minutes=14, rest_minutes=30, rest_type='건조', **base,
         )
         cls.seed = Recipe.objects.create(
-            title='기본 마카롱', menu=cls.macaron, source_type=Recipe.SourceType.SEED, source_name='팀 직접 입력',
+            title='기본 마카롱', menu=cls.macaron, source_type=Recipe.SourceType.SEED, source_name='OVENOTE 제공',
             servings='꼬끄 약 20쌍', oven_temp=150, bake_minutes=14, **base,
         )
         cls.seed_cookie = Recipe.objects.create(
-            title='초코칩 쿠키', menu=cls.cookie, source_type=Recipe.SourceType.SEED, source_name='팀 직접 입력',
+            title='초코칩 쿠키', menu=cls.cookie, source_type=Recipe.SourceType.SEED, source_name='OVENOTE 제공',
             **base,
         )
 
@@ -193,7 +193,7 @@ class RecipeApiTests(APITestCase):
         self.assertEqual(item, {
             'recipeId': self.seed.id, 'menuId': self.macaron.id, 'menuName': '마카롱', 'title': '기본 마카롱',
             'servings': '꼬끄 약 20쌍', 'ovenTemp': 150, 'bakeMinutes': 14, 'ingredientCount': 1, 'stepCount': 2,
-            'sourceType': 'seed', 'sourceName': '팀 직접 입력', 'imageUrl': '', 'verified': False,
+            'sourceType': 'seed', 'sourceName': 'OVENOTE 제공', 'imageUrl': '', 'verified': False,
         })
         meal = res.data['items'][-1]
         self.assertIsNone(meal['menuId'])
@@ -279,7 +279,7 @@ class RecommendedRecipesApiTests(APITestCase):
         ]:
             cls.recipes[title] = Recipe.objects.create(
                 title=title, menu=menu, difficulty=level, techniques=skills, source_type=Recipe.SourceType.SEED,
-                source_name='팀 직접 입력', image_url='https://example.com/a.jpg',
+                source_name='OVENOTE 제공', image_url='https://example.com/a.jpg',
                 ingredients=[{'name': '버터', 'amount': 100, 'unit': 'g'}], steps=['섞는다'],
             )
         cls.no_feet = SymptomTag.objects.create(menu=cls.macaron, name='피에 없음', description='-',

@@ -35,7 +35,7 @@ class RecipeRecommendTests(TestCase):
 
     def recipe(self, title, menu, level, skills, source=Recipe.SourceType.SEED):
         return Recipe.objects.create(title=title, menu=menu, difficulty=level, techniques=skills,
-                                     source_type=source, source_name='팀 직접 입력')
+                                     source_type=source, source_name='OVENOTE 제공')
 
     def page(self, user, menu, tags=(), rating=None, base_recipe=None):
         page = BakingPage.objects.create(user=user, menu=menu, title=menu.name, base_recipe=base_recipe)

@@ -16,7 +16,7 @@ class Recipe(models.Model):
         HARD = 'hard', '어려움'
 
     class SourceType(models.TextChoices):
-        SEED = 'seed', '팀 직접 입력'
+        SEED = 'seed', 'OVENOTE 제공'
         YOUTUBE = 'youtube', 'YouTube'
         THEMEALDB = 'themealdb', 'TheMealDB'
         # 교육부 NCS 학습모듈 배합표 (OVENOTE-141). data/scripts/ncs/extract_recipes.py 로 정리
@@ -36,7 +36,7 @@ class Recipe(models.Model):
     rest_minutes = models.PositiveSmallIntegerField('휴지 시간(분)', null=True, blank=True)
     rest_type = models.CharField('휴지 종류', max_length=5, choices=Version.RestType.choices, blank=True)
     source_type = models.CharField('출처 종류', max_length=10, choices=SourceType.choices)
-    # YouTube 채널명 / "TheMealDB" / "팀 직접 입력" / "NCS 학습모듈 과자류제품 재료 혼합(LM…)"
+    # YouTube 채널명 / "TheMealDB" / "OVENOTE 제공" / "NCS 학습모듈 과자류제품 재료 혼합(LM…)"
     source_name = models.CharField('출처', max_length=100)
     # 영상·원문 링크 (출처 표시, NF07)
     source_url = models.URLField('출처 링크', blank=True)

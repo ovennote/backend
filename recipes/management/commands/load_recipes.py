@@ -106,7 +106,7 @@ class Command(BaseCommand):
             menu = menus.get(r['menuId'])
             upsert(
                 {'source_type': Recipe.SourceType.SEED, 'menu': menu, 'title': r['title'][:100]},
-                {**common(r), 'source_name': r.get('source') or '팀 직접 입력', 'source_url': ''},
+                {**common(r), 'source_name': r.get('source') or 'OVENOTE 제공', 'source_url': ''},
             )
 
         # 외부 레시피는 원문 링크가 고유하다
