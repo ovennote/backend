@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from accounts.serializers import UserSummarySerializer
-from bakings.models import Menu
+from bakings.models import Menu, Version
 from bakings.serializers import MenuBriefSerializer
 
 RECIPE_BOOK_TABS = ['completed', 'bookmarks']
@@ -25,6 +25,7 @@ class RecipeChangeSerializer(serializers.Serializer):
 class RecipeHighlightSerializer(serializers.Serializer):
     versionId = serializers.IntegerField()
     versionNo = serializers.IntegerField()
+    outcome = serializers.ChoiceField(choices=Version.Outcome.choices, help_text='결과: fail 실패 / partial 아쉬움 / success 만족')
     rating = serializers.IntegerField(allow_null=True)
     thumbnailUrl = serializers.CharField(allow_null=True)
     resultText = serializers.CharField(help_text='대표 버전의 증상·결과 설명')
@@ -41,8 +42,9 @@ class RecipeBookItemSerializer(serializers.Serializer):
     status = serializers.CharField()
     versionCount = serializers.IntegerField(help_text='보는 사람에게 보이는 버전 수')
     latestVersionNo = serializers.IntegerField(allow_null=True)
-    overcomeBadge = serializers.BooleanField()
-    highlight = RecipeHighlightSerializer(allow_null=True, help_text='별 5개 최신 버전, 없으면 최신 버전')
+    overcomeBadge = serializers.BooleanField(help_text='성공한 기록(결과 만족 또는 별 5개)이 있으면 true')
+    firstTryBadge = serializers.BooleanField(help_text='첫 기록부터 성공이면 true (한 번에 성공)')
+    highlight = RecipeHighlightSerializer(allow_null=True, help_text='가장 최근의 성공한 기록(결과 만족 또는 별 5개), 없으면 최신 버전')
     bookmarkedAt = serializers.DateTimeField(allow_null=True, help_text='북마크 탭에서만 값이 있음')
 
 
@@ -123,12 +125,14 @@ class FeedItemSerializer(serializers.Serializer):
     symptoms = serializers.ListField(child=serializers.CharField(), help_text='증상 태그 이름(고른 순서)')
     resultText = serializers.CharField(help_text='이 버전의 증상·결과 설명')
     changes = RecipeChangeSerializer(many=True, help_text='같은 페이지의 바로 앞 공개 버전 대비 바뀐 값 (없으면 빈 목록)')
+    outcome = serializers.ChoiceField(choices=Version.Outcome.choices, help_text='결과: fail 실패 / partial 아쉬움 / success 만족')
     rating = serializers.IntegerField(allow_null=True)
     likeCount = serializers.IntegerField()
     commentCount = serializers.IntegerField()
     isLiked = serializers.BooleanField()
     isBookmarked = serializers.BooleanField(help_text='이 버전의 페이지를 저장했는지 (북마크는 페이지 단위)')
-    overcomeBadge = serializers.BooleanField(help_text='페이지의 공개 버전 중 별 5개가 있으면 true')
+    overcomeBadge = serializers.BooleanField(help_text='페이지의 공개 버전 중 성공한 기록(결과 만족 또는 별 5개)이 있으면 true')
+    firstTryBadge = serializers.BooleanField(help_text='페이지의 첫 공개 버전부터 성공이면 true (한 번에 성공)')
     createdAt = serializers.DateTimeField()
 
 

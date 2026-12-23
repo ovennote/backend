@@ -12,6 +12,7 @@ from recipes.models import Recipe
 from .compare import MAX_COMPARE, MIN_COMPARE
 from .menu_images import menu_image_url, photo_or_menu_image
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto
+from .outcome import is_first_try, is_success
 
 
 class MenuSerializer(serializers.ModelSerializer):
@@ -114,7 +115,7 @@ class VersionSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Version
-        fields = ['versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'rating', 'goal', 'createdAt']
+        fields = ['versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'outcome', 'rating', 'goal', 'createdAt']
 
     def get_thumbnailUrl(self, obj) -> str | None:
         photos = list(obj.photos.all())  # prefetch 순서(order) 그대로
@@ -129,16 +130,19 @@ class PageSummarySerializer(serializers.ModelSerializer):
     menu = MenuBriefSerializer()
     coverImageUrl = serializers.SerializerMethodField()
     versionCount = serializers.SerializerMethodField()
-    overcomeBadge = serializers.SerializerMethodField()
+    overcomeBadge = serializers.SerializerMethodField(
+        help_text='성공한 기록(결과 만족 또는 별 5개)이 있는 페이지. 극복과 한 번에 성공 모두 true')
+    firstTryBadge = serializers.SerializerMethodField(
+        help_text='보이는 첫 기록부터 성공(한 번에 성공). false인데 overcomeBadge가 true면 극복')
     createdAt = serializers.DateTimeField(source='created_at')
     updatedAt = serializers.DateTimeField(source='updated_at')
 
     class Meta:
         model = BakingPage
         fields = ['pageId', 'title', 'menu', 'coverImageUrl', 'goal', 'status',
-                  'versionCount', 'overcomeBadge', 'createdAt', 'updatedAt']
+                  'versionCount', 'overcomeBadge', 'firstTryBadge', 'createdAt', 'updatedAt']
 
-    # 목록은 뷰에서 annotate한 값(version_count·overcome)을 쓰고, 없으면 보이는 버전으로 계산한다
+    # 목록은 뷰에서 annotate한 값(version_count·overcome·first_try)을 쓰고, 없으면 보이는 버전으로 계산한다
     def get_coverImageUrl(self, obj) -> str:
         # 직접 정한 커버 → 가장 최근 버전의 첫 사진 → 메뉴 기본 이미지
         request = self.context.get('request')
@@ -161,8 +165,13 @@ class PageSummarySerializer(serializers.ModelSerializer):
     def get_overcomeBadge(self, obj) -> bool:
         if hasattr(obj, 'overcome'):
             return obj.overcome
-        # 남에게는 공개 버전만 따진다(비공개 5점 버전으로 배지가 붙어 보이지 않게)
-        return any(v.rating == 5 for v in self._visible_versions(obj))
+        # 남에게는 공개 버전만 따진다(비공개 성공 기록으로 배지가 붙어 보이지 않게)
+        return any(is_success(v) for v in self._visible_versions(obj))
+
+    def get_firstTryBadge(self, obj) -> bool:
+        if hasattr(obj, 'first_try'):
+            return obj.first_try
+        return is_first_try(self._visible_versions(obj))
 
     def _visible_versions(self, obj):
         cache = self.context.setdefault('_visible_versions', {})
@@ -261,7 +270,7 @@ class PageDetailSerializer(PageSummarySerializer):
 
     class Meta(PageSummarySerializer.Meta):
         fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
-                  'baseRecipe', 'forkedFrom', 'overcomeBadge', 'versions', 'ingredientChanges', 'comparison',
+                  'baseRecipe', 'forkedFrom', 'overcomeBadge', 'firstTryBadge', 'versions', 'ingredientChanges', 'comparison',
                   'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
     @extend_schema_field(ForkedFromSerializer(allow_null=True))
@@ -360,8 +369,10 @@ class VersionWriteSerializer(serializers.Serializer):
     bake = BakeSerializer()
     environment = EnvironmentSerializer(required=False, allow_null=True, default=None)
     goal = serializers.CharField(max_length=200, required=False, allow_blank=True, default='')
-    symptomIds = serializers.ListField(child=serializers.IntegerField(), allow_empty=False, max_length=20)
-    symptomText = serializers.CharField(max_length=VERSION_TEXT_MAX)
+    # 결과에 따라 증상 태그·결과 메모가 필수인지 달라진다 (OVENOTE-179, validate 참고). 없으면 예전처럼 '실패'
+    outcome = serializers.ChoiceField(choices=Version.Outcome.choices, required=False, default=Version.Outcome.FAIL)
+    symptomIds = serializers.ListField(child=serializers.IntegerField(), required=False, default=list, max_length=20)
+    symptomText = serializers.CharField(max_length=VERSION_TEXT_MAX, required=False, allow_blank=True, default='')
     additionalInfo = serializers.CharField(max_length=VERSION_TEXT_MAX, required=False, allow_blank=True,
                                            allow_null=True, default='')
     rating = serializers.IntegerField(min_value=1, max_value=5, required=False, allow_null=True, default=None)
@@ -379,10 +390,7 @@ class VersionWriteSerializer(serializers.Serializer):
         return [step.strip() for step in value if step.strip()]
 
     def validate_symptomText(self, value):
-        value = value.strip()
-        if not value:
-            raise serializers.ValidationError('어떤 결과가 나왔는지 적어 주세요.')
-        return value
+        return value.strip()
 
     def validate_goal(self, value):
         return value.strip()
@@ -410,6 +418,25 @@ class VersionWriteSerializer(serializers.Serializer):
             raise serializers.ValidationError('올린 사진을 찾을 수 없어요. 다시 올려 주세요.')
         return ids
 
+    def validate(self, attrs):
+        """실패: 증상 태그 1개 이상 + 결과 메모 / 아쉬움: 태그는 골라도 되고 메모 필수 / 만족: 태그 없음, 메모 선택"""
+        outcome = attrs['outcome']
+        errors = {}
+        if outcome == Version.Outcome.SUCCESS:
+            if attrs['symptomIds']:
+                errors['symptomIds'] = "'만족스러워요'를 골랐다면 증상 태그는 빼 주세요."
+        else:
+            if outcome == Version.Outcome.FAIL and not attrs['symptomIds']:
+                errors['symptomIds'] = '증상 태그를 하나 이상 골라 주세요.'
+            if not attrs['symptomText']:
+                errors['symptomText'] = (
+                    '어떤 점이 아쉬웠는지 적어 주세요.' if outcome == Version.Outcome.PARTIAL
+                    else '어떤 결과가 나왔는지 적어 주세요.'
+                )
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
     def to_model_fields(self):
         """검증된 값을 Version 필드로 바꾼다(증상·사진 연결은 따로)."""
         data = self.validated_data
@@ -427,6 +454,7 @@ class VersionWriteSerializer(serializers.Serializer):
             'humidity': env.get('humidity'),
             'env_source': env.get('source', Version.EnvSource.USER) if has_env else Version.EnvSource.USER,
             'goal': data['goal'],
+            'outcome': data['outcome'],
             'symptom_text': data['symptomText'],
             'additional_info': data['additionalInfo'],
             'rating': data['rating'],
@@ -484,7 +512,7 @@ class VersionDetailSerializer(serializers.ModelSerializer):
         fields = [
             'versionId', 'pageId', 'versionNo', 'pageTitle', 'menu', 'author',
             'ingredients', 'steps', 'bake', 'environment', 'goal',
-            'symptomIds', 'symptoms', 'symptomText', 'additionalInfo', 'rating',
+            'outcome', 'symptomIds', 'symptoms', 'symptomText', 'additionalInfo', 'rating',
             'imageIds', 'images', 'isPublic', 'isMine',
             'likeCount', 'commentCount', 'isLiked', 'analysis', 'analysisStale',
             'createdAt', 'updatedAt',
@@ -588,7 +616,7 @@ class CompareVersionSerializer(serializers.ModelSerializer):
         model = Version
         fields = [
             'versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'ingredients', 'steps', 'bake',
-            'environment', 'goal', 'symptoms', 'symptomText', 'rating', 'createdAt',
+            'environment', 'goal', 'outcome', 'symptoms', 'symptomText', 'rating', 'createdAt',
         ]
 
     def get_thumbnailUrl(self, obj) -> str | None:

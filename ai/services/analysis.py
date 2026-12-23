@@ -62,6 +62,9 @@ def build_version_info(version) -> str:
     # '기타'는 증상 이름이 아니라 "목록에 없음"이라는 뜻 → 이름 대신 증상 설명을 보라고 적는다 (OVENOTE-177)
     tags = [t.name for t in version.symptoms.all() if not t.is_other]
     other = any(t.is_other for t in version.symptoms.all())
+    if getattr(version, "outcome", "fail") == "partial":
+        # 아쉬움 기록 (OVENOTE-179): 실패가 아니라 대체로 잘 됐다는 걸 알려 줘야 원인을 부풀리지 않는다
+        lines.append("결과: 대체로 잘 됐지만 아쉬운 점이 있음 (실패 아님)")
     lines.append("실패 증상 태그: " + (", ".join(tags) or "없음")
                  + (" (+ 목록에 없는 증상: 증상 설명 참고)" if other else ""))
     lines.append(f"증상 설명: {version.symptom_text}")
@@ -432,9 +435,10 @@ def check_cause_match(cause: str, cause_variable: str, items: list[dict]) -> tup
 
 
 def check_near_success(version, items: list[dict]) -> tuple[list[dict], list[dict]]:
-    """거의 성공한 기록(별점 4 이상)에서 굽기 온도를 10℃ 넘게 바꾸는 큰 변경은 뺀다 (v9).
+    """거의 성공한 기록(별점 4 이상 또는 결과 '아쉬움')에서 굽기 온도를 10℃ 넘게 바꾸는 큰 변경은 뺀다 (v9).
     왜: 테스트 ver.4(거의 성공)에서 원인은 열 치우침인데 온도를 크게 내리라고 했다. 거의 다 된 기록은 작게 고친다."""
-    if (getattr(version, "rating", None) or 0) < NEAR_SUCCESS_RATING:
+    near = (getattr(version, "rating", None) or 0) >= NEAR_SUCCESS_RATING
+    if not near and getattr(version, "outcome", "fail") != "partial":
         return list(items), []
     kept, dropped = [], []
     for item in items:

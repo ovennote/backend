@@ -25,12 +25,13 @@ from ai.similar_failures import search_failures, similar_to_my_version
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from bakings.models import BakingPage, Menu, Version, VersionPhoto, VersionSymptom
 from bakings.menu_images import photo_or_menu_image
+from bakings.outcome import is_first_try, is_success, succeeded_exists, success_q
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND, VERSION_NOT_FOUND
 from config.pagination import ListPagination
 
 from .models import Bookmark, Comment, Like
-from .recipe_book import OVERCOME_RATING, pick_highlight, version_changes
+from .recipe_book import pick_highlight, version_changes
 from .serializers import (
     AnalysisNoteSerializer,
     BookmarkStateSerializer,
@@ -57,7 +58,7 @@ def completed_pages(user):
     """내 완성 레시피. 최근에 구운 순."""
     return (
         BakingPage.objects.filter(user=user)
-        .annotate(overcome=Exists(Version.objects.filter(page=OuterRef('pk'), rating=OVERCOME_RATING)))
+        .annotate(overcome=succeeded_exists())
         .filter(Q(overcome=True) | Q(status=BakingPage.Status.DONE))
         .annotate(last_baked_at=Coalesce(Max('versions__created_at'), 'created_at'))
         .select_related('menu', 'user')
@@ -96,6 +97,7 @@ def _highlight(versions, request, menu):
     return {
         'versionId': current.id,
         'versionNo': current.version_no,
+        'outcome': current.outcome,
         'rating': current.rating,
         'thumbnailUrl': photo_or_menu_image(_photo_url(photos[0], request) if photos else None, menu, request),
         'resultText': current.symptom_text,
@@ -114,7 +116,8 @@ def _item(page, versions, request):
         'status': page.status,
         'versionCount': len(versions),
         'latestVersionNo': versions[-1].version_no if versions else None,
-        'overcomeBadge': any(v.rating == OVERCOME_RATING for v in versions),
+        'overcomeBadge': any(is_success(v) for v in versions),
+        'firstTryBadge': is_first_try(versions),
         'highlight': _highlight(versions, request, page.menu),
         'bookmarkedAt': getattr(page, 'bookmarked_at', None),
     }
@@ -302,7 +305,7 @@ def _public_siblings(versions):
     grouped = defaultdict(list)
     siblings = (
         Version.objects.filter(page_id__in={v.page_id for v in versions}, is_public=True)
-        .only('id', 'page_id', 'version_no', 'rating', 'oven_temp', 'bake_minutes', 'rest_minutes',
+        .only('id', 'page_id', 'version_no', 'outcome', 'rating', 'oven_temp', 'bake_minutes', 'rest_minutes',
               'rest_type', 'ingredients')
         .order_by('page_id', 'version_no')
     )
@@ -331,12 +334,14 @@ def _feed_item(version, siblings, request):
         'symptoms': [link.tag.name for link in version.symptom_links],
         'resultText': version.symptom_text,
         'changes': version_changes(previous, version),
+        'outcome': version.outcome,
         'rating': version.rating,
         'likeCount': version.like_count,
         'commentCount': version.comment_count,
         'isLiked': bool(version.is_liked),
         'isBookmarked': bool(version.is_bookmarked),
-        'overcomeBadge': any(s.rating == OVERCOME_RATING for s in siblings),
+        'overcomeBadge': any(is_success(s) for s in siblings),
+        'firstTryBadge': is_first_try(siblings),
         'createdAt': version.created_at,
     }
 
@@ -393,10 +398,10 @@ class SimilarSearchThrottle(UserRateThrottle):
 
 
 def _solved_versions(page_ids):
-    """{페이지 id: 극복한 첫 공개 버전 id} = 공개 별 5개 버전 중 가장 먼저 쓴 것 (극복 글 추천과 같은 기준)."""
+    """{페이지 id: 극복한 첫 공개 버전 id} = 공개 성공 기록 중 가장 먼저 쓴 것 (극복 글 추천과 같은 기준)."""
     solved = {}
     for page_id, version_id in (
-        Version.objects.filter(page_id__in=page_ids, is_public=True, rating=OVERCOME_RATING)
+        Version.objects.filter(success_q(), page_id__in=page_ids, is_public=True)
         .order_by('version_no', 'id')
         .values_list('page_id', 'id')
     ):

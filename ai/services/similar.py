@@ -17,9 +17,8 @@ from pathlib import Path
 
 import chromadb
 from django.conf import settings
-from django.db.models import Exists, OuterRef
-
 from bakings.models import Version
+from bakings.outcome import succeeded_exists
 
 from .llm import embed, env
 
@@ -58,7 +57,8 @@ def _key(version_id) -> str:
 
 
 def _searchable(version) -> bool:
-    return version.is_public and version.page.user.is_active
+    # '만족' 기록은 실패 글이 아니라 책장에 넣지 않는다(임베딩 크레딧도 아낀다, OVENOTE-179)
+    return version.is_public and version.page.user.is_active and version.outcome != Version.Outcome.SUCCESS
 
 
 def index_version(version) -> str:
@@ -93,9 +93,9 @@ def remove_version(version_id) -> None:
 
 
 def _overcome_q():
-    """극복 완료 페이지 = 공개 버전 중 별 5개가 있음 (ai/recommendations.py와 같은 기준).
-    다른 버전의 별점이 바뀌면 달라지므로 벡터DB에 적어 두지 않고 찾을 때마다 DB로 본다."""
-    return Exists(Version.objects.filter(page=OuterRef("page"), is_public=True, rating=5))
+    """극복 완료 페이지 = 공개 성공 기록(결과 만족 또는 별 5개)이 있음 (ai/recommendations.py와 같은 기준).
+    다른 버전의 결과·별점이 바뀌면 달라지므로 벡터DB에 적어 두지 않고 찾을 때마다 DB로 본다."""
+    return succeeded_exists("page", public_only=True)
 
 
 def _search_vector(vector, *, menu_id=None, symptom_ids=None, overcome_only=False, exclude_user=None,
@@ -126,7 +126,8 @@ def _search_vector(vector, *, menu_id=None, symptom_ids=None, overcome_only=Fals
         scores[meta["version_id"]] = round(1 - distance, 3)  # 코사인 거리 → 비슷한 정도(1에 가까울수록 비슷)
 
     # 이중 안전: 지금도 공개 · 탈퇴 안 한 사람 글만
-    alive = Version.objects.filter(pk__in=scores, is_public=True, page__user__is_active=True)
+    alive = Version.objects.filter(pk__in=scores, is_public=True, page__user__is_active=True).exclude(
+        outcome=Version.Outcome.SUCCESS)
     if overcome_only:
         alive = alive.filter(_overcome_q())
     alive = set(alive.values_list("pk", flat=True))

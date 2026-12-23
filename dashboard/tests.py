@@ -135,7 +135,7 @@ class DashboardApiTests(DashboardFixture, TestCase):
         res = self.client.get(URL)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['stats'], {
-            'pageCount': 0, 'versionCount': 0, 'overcomeCount': 0, 'versionsThisMonth': 0, 'versionsLastMonth': 0,
+            'pageCount': 0, 'versionCount': 0, 'overcomeCount': 0, 'firstTryCount': 0, 'versionsThisMonth': 0, 'versionsLastMonth': 0,
         })
         self.assertEqual(res.data['pages'], [])
         self.assertIsNone(res.data['focus'])
@@ -156,7 +156,7 @@ class DashboardApiTests(DashboardFixture, TestCase):
 
         stats = self.client.get(URL).data['stats']
         self.assertEqual(stats, {
-            'pageCount': 2, 'versionCount': 4, 'overcomeCount': 1, 'versionsThisMonth': 1, 'versionsLastMonth': 2,
+            'pageCount': 2, 'versionCount': 4, 'overcomeCount': 1, 'firstTryCount': 0, 'versionsThisMonth': 1, 'versionsLastMonth': 2,
         })
 
     def test_pages_ordered_by_last_bake_with_flags(self):

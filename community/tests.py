@@ -23,9 +23,9 @@ def g(name, amount, unit='g'):
     return {'name': name, 'amount': amount, 'unit': unit}
 
 
-def v(no, rating=None, temp=180, bake=12, rest=None, rest_type='', ingredients=None):
+def v(no, rating=None, temp=180, bake=12, rest=None, rest_type='', ingredients=None, outcome='fail'):
     return SimpleNamespace(
-        version_no=no, rating=rating, oven_temp=temp, bake_minutes=bake, rest_minutes=rest,
+        version_no=no, rating=rating, outcome=outcome, oven_temp=temp, bake_minutes=bake, rest_minutes=rest,
         rest_type=rest_type, ingredients=ingredients or [],
     )
 

@@ -35,7 +35,8 @@ def _index_enabled() -> bool:
 
 
 def _candidates(*, menu_id=None, symptom_ids=None, overcome_only=False, exclude_user=None, exclude_version=None):
-    qs = Version.objects.filter(is_public=True, page__user__is_active=True)
+    # '만족' 기록은 실패 글이 아니라서 '나도 같은 실패' 후보에서 뺀다 (OVENOTE-179)
+    qs = Version.objects.filter(is_public=True, page__user__is_active=True).exclude(outcome=Version.Outcome.SUCCESS)
     if menu_id:
         qs = qs.filter(page__menu_id=menu_id)
     if symptom_ids:

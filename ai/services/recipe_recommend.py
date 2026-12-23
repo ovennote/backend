@@ -17,6 +17,7 @@ API(/feed/recommended/ 등)에 연결하는 일은 도연님 몫이다. 뷰에�
 from collections import defaultdict
 
 from bakings.models import BakingPage, Version
+from bakings.outcome import is_success, success_q
 from recipes.models import Recipe
 from recipes.tagging import (
     EASY, HARD, LEVELS, MENU_TECHNIQUES, NORMAL, TECHNIQUES, symptom_techniques, tag_recipe,
@@ -63,12 +64,12 @@ def _eul_reul(word: str) -> str:
 
 
 def _is_overcome(page) -> bool:
-    return any(v.rating == 5 for v in page.versions.all())
+    return any(is_success(v) for v in page.versions.all())
 
 
 def _my_history(user):
     """(극복한 페이지 수, 도전 중인 메뉴 id들, 메뉴 이름표, 기술 무게표, 기술 → 이유가 된 증상 이름, 시작해 본 레시피 id들)"""
-    overcome_count = BakingPage.objects.filter(user=user, versions__rating=5).distinct().count()
+    overcome_count = BakingPage.objects.filter(success_q('versions__'), user=user).distinct().count()
     started = set(BakingPage.objects.filter(user=user, base_recipe__isnull=False)
                   .values_list('base_recipe_id', flat=True))
 

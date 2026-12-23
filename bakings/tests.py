@@ -293,7 +293,7 @@ class PageApiTests(TestCase):
         self.assertEqual([p['title'] for p in res.data['items']], ['페이지2', '페이지1'])
         self.assertEqual(set(res.data['items'][0]), {
             'pageId', 'title', 'menu', 'coverImageUrl', 'goal', 'status',
-            'versionCount', 'overcomeBadge', 'createdAt', 'updatedAt',
+            'versionCount', 'overcomeBadge', 'firstTryBadge', 'createdAt', 'updatedAt',
         })
 
         res = self.client.get(reverse('bakings:my-page-list'), {'page': 2, 'size': 2})
@@ -501,7 +501,7 @@ class VersionCreateTests(VersionTestBase):
         res = self.client.get(reverse('bakings:page-detail', args=[self.page.pk]))
         self.assertEqual([v['versionNo'] for v in res.data['versions']], [1, 2])
         self.assertEqual(set(res.data['versions'][0]),
-                         {'versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'rating', 'goal', 'createdAt'})
+                         {'versionId', 'versionNo', 'isPublic', 'thumbnailUrl', 'outcome', 'rating', 'goal', 'createdAt'})
         self.assertTrue(res.data['overcomeBadge'])
 
     def test_my_page_list_counts(self):

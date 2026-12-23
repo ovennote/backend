@@ -17,6 +17,7 @@ from config.pagination import ListPagination
 
 from .models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 from .compare import diff_fields
+from .outcome import badge_annotations
 from .serializers import (
     ForkRequestSerializer,
     fork_title,
@@ -172,7 +173,7 @@ class MyPageListView(generics.ListAPIView):
         # 본인 목록이라 비공개 버전까지 센다
         qs = _page_queryset().filter(user=self.request.user).annotate(
             version_count=Count('versions'),
-            overcome=Exists(Version.objects.filter(page=OuterRef('pk'), rating=5)),
+            **badge_annotations(),
         ).order_by('-created_at', '-id')  # GROUP BY 쿼리엔 Meta.ordering이 적용되지 않아 직접 지정
         page_status = self.request.query_params.get('status')
         if page_status:
@@ -212,17 +213,15 @@ class UserPageListView(generics.ListAPIView):
         owner_id = self.kwargs['user_id']
         viewer = self.request.user
         qs = _page_queryset().filter(user_id=owner_id)
-        if viewer.is_authenticated and viewer.pk == owner_id:
-            counted = None
-            rated = Version.objects.filter(page=OuterRef('pk'))
-        else:
+        is_owner = viewer.is_authenticated and viewer.pk == owner_id
+        counted = None
+        if not is_owner:
             # visible_to()는 버전 JOIN + distinct라 Count와 섞으면 수가 부풀 수 있어 Exists로 거른다
             counted = Q(versions__is_public=True)
-            rated = Version.objects.filter(page=OuterRef('pk'), is_public=True)
-            qs = qs.filter(Exists(rated))
+            qs = qs.filter(Exists(Version.objects.filter(page=OuterRef('pk'), is_public=True)))
         return qs.annotate(
             version_count=Count('versions', filter=counted),
-            overcome=Exists(rated.filter(rating=5)),
+            **badge_annotations(public_only=not is_owner),
         ).order_by('-created_at', '-id')
 
 

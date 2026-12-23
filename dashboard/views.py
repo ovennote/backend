@@ -17,6 +17,7 @@ from accounts.models import Follow
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from ai.models import AIAnalysis, ChatSession
 from bakings.models import BakingPage, SymptomTag, Version
+from bakings.outcome import badge_annotations
 from bakings.menu_images import photo_or_menu_image
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
@@ -58,7 +59,7 @@ class DashboardView(APIView):
             .select_related('menu')
             .annotate(
                 version_count=Count('versions'),
-                overcome=Exists(Version.objects.filter(page=OuterRef('pk'), rating=5)),
+                **badge_annotations(),
                 last_baked_at=Coalesce(Max('versions__created_at'), 'created_at'),
             )
             .order_by('-last_baked_at', '-id')
@@ -69,7 +70,7 @@ class DashboardView(APIView):
         # 내 버전 전부를 한 번에 읽어 통계·전체 현황을 계산한다 (개인 데이터라 많지 않다)
         versions = list(
             Version.objects.filter(page__user=user)
-            .only('id', 'page_id', 'version_no', 'rating', 'is_public', 'created_at',
+            .only('id', 'page_id', 'version_no', 'outcome', 'rating', 'is_public', 'created_at',
                   'oven_temp', 'bake_minutes', 'rest_minutes', 'rest_type', 'ingredients')
             .prefetch_related(Prefetch('symptoms', queryset=SymptomTag.objects.select_related('menu')))
             .order_by('page_id', 'version_no', 'id')
@@ -82,6 +83,7 @@ class DashboardView(APIView):
             'pageCount': len(pages),
             'versionCount': sum(p.version_count for p in pages),
             'overcomeCount': sum(1 for p in pages if p.overcome),
+            'firstTryCount': sum(1 for p in pages if p.first_try),
             'versionsThisMonth': sum(1 for v in versions if v.created_at >= this_month),
             'versionsLastMonth': sum(1 for v in versions if last_month <= v.created_at < this_month),
         }
@@ -99,7 +101,7 @@ class DashboardView(APIView):
             'pages': [
                 {
                     'pageId': p.pk, 'title': p.title, 'menu': _menu(p), 'status': p.status,
-                    'versionCount': p.version_count, 'overcome': p.overcome,
+                    'versionCount': p.version_count, 'overcome': p.overcome, 'firstTry': p.first_try,
                     'lastBakedAt': p.last_baked_at,
                     'latestVersionId': by_page[p.pk][-1].pk if by_page[p.pk] else None,
                     'latestRating': by_page[p.pk][-1].rating if by_page[p.pk] else None,
