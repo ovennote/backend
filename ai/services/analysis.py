@@ -93,6 +93,14 @@ def get_oven_offset(user) -> int:
     return oven.temp_offset if oven else 0
 
 
+def get_experience(user) -> tuple[str, str]:
+    """취향 설문의 베이킹 경험 (값, 한국어 라벨). 예: ("first", "처음이에요"). 답하지 않았으면 ("", "")."""
+    profile = getattr(user, "baking", None)
+    if profile is None or not profile.experience:
+        return "", ""
+    return profile.experience, profile.get_experience_display()
+
+
 # 직전 버전과 비교해 "크게 바뀐 것"으로 표시하는 기준
 BIG_OVEN_GAP = 10       # 오븐 설정 온도 10℃ 이상
 BIG_TIME_RATIO = 0.2    # 굽기 시간 20% 이상
@@ -282,10 +290,50 @@ def add_ingredient_warning(cause: str, cause_variable: str, version) -> str:
     return f"재료가 이 메뉴와 맞지 않아요(빠진 기본 재료: {', '.join(missing)}). {cause}"
 
 
+MAX_EASY_WORDS = 3  # 풀이를 너무 많이 붙이면 문장이 길어져 더 읽기 어렵다
+# 용어 바로 뒤에 올 수 있는 조사. "과혼합됐어요"처럼 낱말 가운데에는 풀이를 끼우지 않는다.
+# "2차 발효 온도", "중탕 물"처럼 뒷말과 한 덩어리인 말도 건너뛴다(12/23 시험에서 읽기 어색했다)
+_PARTICLES = "으로|로|이에요|예요|이라|이|가|은|는|을|를|과|와|의|도|만|에서|에|까지|부터|보다"
+
+
+def explain_terms(texts: list[str], symptom_names: list[str]) -> list[str]:
+    """베이킹 용어 바로 뒤에 쉬운 풀이를 괄호로 붙인다 (v9.9). 예: "머랭이" → "머랭(달걀흰자에 설탕을 넣고 거품 낸 것)이"
+
+    왜 코드로: 지시서로만 부탁하니 AI가 거의 풀어 쓰지 않았다. 원인과 숫자를 다 정한 뒤에 붙이기만 해서 내용은 바뀌지 않는다.
+    같은 용어는 처음 한 번만, 모두 합쳐 MAX_EASY_WORDS개까지. 증상 이름 안의 낱말과 이미 풀이가 있는 용어는 건너뛴다.
+    """
+    from .prompts import EASY_WORDS
+
+    words = "|".join(sorted(map(re.escape, EASY_WORDS), key=len, reverse=True))
+    pattern = re.compile(rf"(?<![가-힣\d])({words})(?=(?:{_PARTICLES})?(?:[^가-힣]|$))(?! (?:온도|물))")
+    done = set()
+
+    def add(text: str) -> str:
+        names = [m.span() for name in symptom_names if name for m in re.finditer(re.escape(name), text)]
+
+        def replace(m) -> str:
+            word = m[1]
+            in_name = any(start <= m.start() < end for start, end in names)
+            in_brackets = text.count("(", 0, m.start()) > text.count(")", 0, m.start())
+            explained = re.match(r"\s*\(", text[m.end():])
+            if explained:
+                done.add(word)
+            if word in done or in_name or in_brackets or len(done) >= MAX_EASY_WORDS:
+                return word
+            done.add(word)
+            return f"{word}({EASY_WORDS[word]})"
+
+        return pattern.sub(replace, text)
+
+    return [add(text) for text in texts]
+
+
 def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) -> str:
     """AI에게 보낼 주문서(user 메시지). 칸 이름은 prompts.py 지시서와 똑같이 맞춘다."""
     offset = get_oven_offset(version.page.user)
     real = version.oven_temp + offset
+    label = get_experience(version.page.user)[1]
+    experience_part = f"[베이킹 경험]\n{label}\n\n" if label else ""  # 답하지 않았으면 칸을 아예 뺀다 (v9.9)
     symptom_list = "\n".join(f"- {name}: {desc}" for name, desc in menu_symptoms(version))
     photos = (f"[사진]\n{photo_count}장 첨부. 태그와 상관없이 사진에 보이는 증상을 먼저 모두 찾아 photo_symptoms에 적어.\n"
               "사진에서 눈으로 확실히 보이는 것만 골라. 속 빔처럼 잘라 봐야 아는 증상은 단면이 찍혔을 때만 골라.\n"
@@ -309,7 +357,7 @@ def build_analysis_input(version, knowledge: list[str], photo_count: int = 0) ->
     return (
         f"[버전 정보]\n{build_version_info(version)}\n\n"
         f"[오븐 보정값]\n{offset:+d}℃ (설정 {version.oven_temp}℃ → 실제 약 {real}℃)\n\n"
-        f"{words_part}{diff_part}{odd_part}{photos}{causes_part}"
+        f"{experience_part}{words_part}{diff_part}{odd_part}{photos}{causes_part}"
         f"[참고자료]\n{refs}"
     )
 
@@ -566,7 +614,7 @@ def analyze_version(version) -> dict:
     # 함수 안에서 불러오는 이유: 테스트에서 가짜로 바꿔 끼우기 쉽게
     from .llm import analysis_model, chat_json
     from .photos import encode_photo_items
-    from .prompts import ANALYSIS_SYSTEM, PROMPT_VERSION
+    from .prompts import EASY_EXPERIENCES, PROMPT_VERSION, analysis_system
     from .rag import KnowledgeUnavailable, build_query, search_knowledge, seed_ids
 
     account = version.page.user  # AI 가계부(OVENOTE-39)에 "누가 썼나"로 적힌다
@@ -579,8 +627,10 @@ def analyze_version(version) -> dict:
 
     photo_items = encode_photo_items(version)  # 앞 2장. 사진이 없으면 빈 목록
     images = [url for _, url in photo_items]
+    experience = get_experience(account)[0]
     data, usage = chat_json(
-        ANALYSIS_SYSTEM, build_analysis_input(version, knowledge, len(images)), model=analysis_model(), account=account, images=images,
+        analysis_system(experience), build_analysis_input(version, knowledge, len(images)),
+        model=analysis_model(), account=account, images=images,
     )
     result = parse_analysis_result(data)
     clues = [c for c in data.get("clues", []) if isinstance(c, str)] if isinstance(data.get("clues"), list) else []
@@ -600,10 +650,16 @@ def analyze_version(version) -> dict:
             for i in items]
         result["improvements"] = [i["change"] for i in result["improvement_items"]]
         dropped = [i["change"] for i in off_cause + too_big + against]
+        if experience in EASY_EXPERIENCES:  # v9.9: 검문소를 다 지난 뒤에 풀이만 덧붙인다
+            cause, *changes = explain_terms([result["cause"], *result["improvements"]], menu_symptom_names(version))
+            result["cause"], result["improvements"] = cause, changes
+            result["improvement_items"] = [{**i, "change": c} for i, c in zip(result["improvement_items"], changes)]
         # v9.2: 검문소를 다 지난 뒤에 붙인다(증상 낱말이 원인 변수 짐작에 섞이지 않게)
         result["cause"] = add_photo_symptoms(result["cause"], photo_symptoms)
         result["cause"] = add_ingredient_warning(result["cause"], result["cause_variable"], version)
-    elif photo_symptoms:  # v9.8: 되물을 때도 사진에서 본 증상은 알려 준다 (배포 시험: Y자 갈라짐 사진을 말하지 않았다)
+    elif experience in EASY_EXPERIENCES:
+        result["question"] = explain_terms([result["question"]], menu_symptom_names(version))[0]
+    if result["type"] == "question" and photo_symptoms:  # v9.8: 되물을 때도 사진에서 본 증상은 알려 준다 (배포 시험: Y자 갈라짐 사진을 말하지 않았다)
         listed = ", ".join(f"'{s}'" for s in photo_symptoms)
         result["question"] = f"사진에서는 태그에 없는 {listed}도 보여요. {result['question']}"
     return {

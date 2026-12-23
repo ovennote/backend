@@ -16,7 +16,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from accounts.models import OvenProfile
+from accounts.models import BakingProfile, OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionPhoto, VersionSymptom
 
 from .services.analysis import (
@@ -414,8 +414,74 @@ class AnalyzeVersionTests(MacaronVersionMixin, TestCase):
         self.assertIn('- 머랭이 약하면 피에가 안 생긴다', user_msg)  # 찾은 자료가 [참고자료]에 들어간다
         self.assertEqual(result['cause'], '머랭이 약했어요')
         self.assertEqual(result['sources'], ['머랭이 약하면 피에가 안 생긴다'])
-        self.assertEqual(result['prompt_version'], 'analysis-v9.8')
+        self.assertEqual(result['prompt_version'], 'analysis-v9.9')
         self.assertEqual(result['usage']['input_tokens'], 900)
+
+    def test_experience_changes_only_the_way_of_explaining(self):
+        from .services.prompts import ANALYSIS_SYSTEM
+        answer = {'type': 'result', 'cause': '머랭이 약했어요', 'improvements': ['머랭 3분 → 5분']}
+        _, _, before = self.run_analysis(answer)
+
+        # 설문을 건너뛰면(관심 분야만 골라도) 지시서·주문서가 글자 하나까지 그대로
+        profile = BakingProfile.objects.create(user=self.user, interests=['쿠키·구움과자'])
+        self.user.refresh_from_db()
+        _, _, skipped = self.run_analysis(answer)
+        self.assertEqual(skipped.call_args.args, before.call_args.args)
+        self.assertEqual(skipped.call_args.args[0], ANALYSIS_SYSTEM)
+
+        for experience, label, rule in [
+            ('first', '처음이에요', '옆에서 알려 주듯 쉬운 말로'), ('some', '몇 번 해 봤어요', '옆에서 알려 주듯 쉬운 말로'),
+            ('regular', '꾸준히 굽고 있어요', '원인은 40자 안으로'), ('confident', '자신 있어요', '원인은 40자 안으로'),
+        ]:
+            with self.subTest(experience):
+                profile.experience = experience
+                profile.save()
+                self.user.refresh_from_db()
+                _, _, chat = self.run_analysis(answer)
+                system, user_msg = chat.call_args.args
+                self.assertTrue(system.startswith(ANALYSIS_SYSTEM))  # 원래 지시서는 그대로, 뒤에만 붙는다
+                self.assertIn(rule, system)
+                part = f'[베이킹 경험]\n{label}\n\n'
+                self.assertIn(f'실제 약 150℃)\n\n{part}', user_msg)  # [오븐 보정값] 바로 뒤
+                self.assertEqual(user_msg.replace(part, ''), before.call_args.args[1])  # 그 칸 말고는 똑같다
+                self.assertNotIn('쿠키·구움과자', user_msg)  # 관심 분야는 분석에 넣지 않는다
+
+    def test_easy_words_are_added_only_for_beginners(self):
+        answer = {'type': 'result', 'cause': '머랭이 약했어요', 'cause_variable': '반죽·머랭 다루기',
+                  'improvements': [{'variable': '반죽·머랭 다루기', 'change': '머랭 휘핑 3분 → 5분', 'reason': '-'}]}
+        profile = BakingProfile.objects.create(user=self.user)
+        for experience, cause in [('', '머랭이 약했어요'), ('confident', '머랭이 약했어요'),
+                                  ('first', '머랭(달걀흰자에 설탕을 넣고 거품 낸 것)이 약했어요')]:
+            with self.subTest(experience):
+                profile.experience = experience
+                profile.save()
+                self.user.refresh_from_db()
+                result, _, _ = self.run_analysis(answer)
+                self.assertEqual(result['cause'], cause)
+                self.assertEqual(result['improvements'], ['머랭 휘핑 3분 → 5분'])  # 같은 용어는 한 번만, 숫자는 그대로
+                self.assertEqual(result['improvement_items'][0]['change'], '머랭 휘핑 3분 → 5분')
+
+        question = {'type': 'question', 'question': '반죽 휴지는 몇 분 했나요?'}
+        result, _, _ = self.run_analysis(question)
+        self.assertEqual(result['question'], '반죽 휴지(반죽을 잠시 쉬게 두는 것)는 몇 분 했나요?')
+
+    def test_explain_terms(self):
+        from .services.analysis import explain_terms
+        for text, expected in [
+            ('과혼합됐어요', '과혼합됐어요'),                          # 낱말 가운데에는 끼우지 않는다
+            ('분당(슈거파우더)을 늘려요. 분당은', '분당(슈거파우더)을 늘려요. 분당은'),  # 이미 풀이가 있으면 그대로
+            ('반죽(머랭 포함)이 묽어요', '반죽(머랭 포함)이 묽어요'),      # 괄호 안에는 붙이지 않는다
+            ("'머랭 꺼짐'이 생겼어요", "'머랭 꺼짐'이 생겼어요"),         # 증상 이름은 그대로
+            ('1분당 60번', '1분당 60번'),
+            ('과휴지', '과휴지'),
+            ('2차 발효 온도가 높아요', '2차 발효 온도가 높아요'),        # 뒷말과 한 덩어리
+            ('중탕 물 없이 구웠어요', '중탕 물 없이 구웠어요'),
+            ('2차 발효 40분 → 60분', '2차 발효(모양을 만든 뒤 한 번 더 부풀리는 시간) 40분 → 60분'),
+        ]:
+            with self.subTest(text):
+                self.assertEqual(explain_terms([text], ['머랭 꺼짐']), [expected])
+        many = explain_terms(['머랭, 휴지, 글루텐, 중탕'], [])[0]
+        self.assertEqual(many.count('('), 3)  # 최대 3개
 
     def test_clues_are_passed_through(self):
         answer = {'clues': ['겉이 손에 묻음', 3], 'type': 'result', 'cause': '건조가 부족했어요', 'improvements': []}
