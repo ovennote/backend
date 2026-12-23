@@ -24,6 +24,7 @@ from config.pagination import ListPagination
 
 from .chat import ChatFailed, ChatTrace, make_title, reset_at, sse, stream_answer, used_today
 from .chat_draft import DraftFailed, suggest_draft
+from .chat_page import find_or_create_page, guess_menu
 from .chat_summary import SummaryFailed, summarize_session
 from .models import ChatMessage, ChatSession
 from .serializers import (
@@ -32,6 +33,8 @@ from .serializers import (
     ChatLimitSerializer,
     ChatMessageCreateSerializer,
     ChatMessageSerializer,
+    ChatRecordPageRequestSerializer,
+    ChatRecordPageSerializer,
     ChatSavedSerializer,
     ChatSessionCreateSerializer,
     ChatSessionItemSerializer,
@@ -353,3 +356,42 @@ class ChatRecordDraftView(APIView):
             'baseVersionNo': base.version_no if base else None,
             'suggestions': suggestions,
         }).data)
+
+
+class ChatRecordPageView(APIView):
+    """POST /api/v1/chat/sessions/{sessionId}/record-page/ — 대화로 기록할 베이킹 페이지 찾기·만들기 (OVENOTE-200)
+
+    menuId를 주면 그 메뉴로, 빼면 대화가 보던 내 버전의 페이지 → 대화에 나온 메뉴(하나일 때만) 순서로 정한다.
+    정한 메뉴의 진행 중 페이지가 있으면 거기에 이어 쓰고(200), 없으면 새로 만든다(201).
+    메뉴를 정하지 못하면 page=null과 후보 메뉴를 돌려준다(200). 화면은 메뉴만 고르게 한 뒤 다시 부른다.
+    """
+
+    @extend_schema(
+        request=ChatRecordPageRequestSerializer,
+        responses={200: ChatRecordPageSerializer, 201: ChatRecordPageSerializer, 400: ErrorSerializer,
+                   404: ErrorSerializer},
+        tags=['chat'],
+    )
+    def post(self, request, session_id):
+        session = _own_session(request, session_id)
+        if session is None:
+            return Response(CHAT_SESSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        serializer = ChatRecordPageRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        menu = serializer.validated_data.get('menu')
+        page, created, candidates = None, False, []
+        if menu is None and session.version and session.version.page.user_id == request.user.id:
+            page = session.version.page
+        elif menu is None:
+            menu, candidates = guess_menu(list(session.messages.order_by('created_at', 'id')))
+        if menu is not None:
+            with transaction.atomic():
+                page, created = find_or_create_page(request.user, menu)
+
+        return Response(ChatRecordPageSerializer({
+            'sessionId': session.pk,
+            'page': page,
+            'created': created,
+            'candidates': candidates,
+        }).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
