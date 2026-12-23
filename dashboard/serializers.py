@@ -49,7 +49,7 @@ class DashboardFocusSerializer(serializers.Serializer):
 
 
 class DashboardRecentVersionSerializer(serializers.Serializer):
-    """메인 홈 '최근 남긴 기록' 카드 (OVENOTE-154)"""
+    """메인 홈 '최근 남긴 기록' 카드 (OVENOTE-154), 나의 연구실 '최근 베이킹 기록' 한 줄 (OVENOTE-196)"""
 
     versionId = serializers.IntegerField()
     versionNo = serializers.IntegerField()
