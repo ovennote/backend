@@ -1,6 +1,6 @@
 """베이킹 챗봇 답변 만들기 (OVENOTE-108, API 명세 14장 · AI 설계안 4장).
 
-흐름: ① 컨텍스트(오븐 메모 · 보고 있는 내 버전 · 최근 대화) → GMS 스트리밍 호출 → 글 조각(delta)을 바로 넘긴다.
+흐름: ① 컨텍스트(오븐 메모 · 베이커 정보 · 보고 있는 내 버전 · 최근 대화) → GMS 스트리밍 호출 → 글 조각(delta)을 바로 넘긴다.
 - 남의 글은 보지 않는다: 버전 정보는 대화를 만든 사람의 버전일 때만 넣는다.
 - 도구 호출(OVENOTE-106): AI가 고르면 지식 검색 · 내 지난 기록 · 날씨 도구를 쓰고(최대 2라운드), 쓴 도구와 찾은 자료를 남긴다.
 - LLM_MOCK이 켜져 있으면 GMS를 부르지 않고 고정 답을 조각내서 흘려보낸다(화면 개발·E2E용, 크레딧 0).
@@ -18,7 +18,7 @@ from .services.prompts import BAKING_GLOSSARY, CHAT_TOOLS_RULE
 
 logger = logging.getLogger(__name__)
 
-CHAT_PROMPT_VERSION = 'chat-v1'
+CHAT_PROMPT_VERSION = 'chat-v2'  # v2: 취향 설문에 답한 회원에게 [베이커 정보] 칸과 말투·관심 분야 규칙
 HISTORY_TURNS = 6          # 최근 대화 6턴(질문+답 6쌍)만 넣는다. 오래된 대화는 토큰만 먹는다
 MAX_TOKENS = 500           # 답 길이 상한 (AI 설계안 4장)
 TITLE_LENGTH = 40          # 대화 목록 제목 = 첫 질문 앞부분
@@ -47,6 +47,23 @@ CHAT_SYSTEM = """
 BAKING_NOW_RULE = """
 [지금 굽는 중]
 사용자가 지금 이 기록대로 만들고 있어. 3문장 이내로, 지금 당장 할 행동을 먼저, 수치로 답해.
+""".strip()
+
+# 취향 설문(BakingProfile)에 답한 회원에게만 쓰는 규칙. 질문 바로 앞에 넣는다(앞쪽 [베이커 정보] 칸에 두니 잘 안 지켜졌다).
+# CHAT_SYSTEM에 넣지 않은 이유: 답하지 않은 회원이 받는 지시서를 글자 하나까지 그대로 두려고
+_TONE_EASY = """
+- 이 사용자는 베이킹이 아직 익숙하지 않아. 전문 용어를 쓰면 바로 뒤 괄호에 쉬운 말로 풀어 써. 예: "마카로나주(반죽을 눌러 섞어 윤기를 내는 단계)"
+- 바꿀 것은 가장 먼저 해 볼 것 딱 1가지만 말해. 원인이 여러 개여도 목록으로 늘어놓지 말고, 나머지는 "그래도 안 되면 다시 물어봐 주세요."로 끝내.
+""".strip()
+_TONE_SKILLED = """
+- 이 사용자는 베이킹이 익숙해. 전문 용어를 풀지 말고 그대로 써. 인사말과 당연한 설명은 빼고 3문장 이내로 답해.
+- 온도·시간·양은 수치로 말해. 근거 없는 숫자를 새로 만들지는 마. 바꿀 것은 가능성이 높은 순서로 1~2가지만 말해.
+""".strip()
+EXPERIENCE_TONE = {'first': _TONE_EASY, 'some': _TONE_EASY, 'regular': _TONE_SKILLED, 'confident': _TONE_SKILLED}
+TONE_LIMIT = '- 경험에 따라 바꾸는 것은 설명 방식뿐이야. 방법과 수치는 바꾸지 마. 실패 증상 이름은 그대로 써. 한국어로만 쓰고 외국 글자를 섞지 마.'
+INTEREST_RULE = """
+- [베이커 정보]의 관심 베이킹은 "뭐 구워 볼까?"처럼 메뉴가 정해지지 않은 열린 질문에서만 참고해.
+  사용자가 묻는 메뉴를 관심 베이킹으로 바꾸지 말고, 다른 질문의 답에는 관심 베이킹 이야기를 꺼내지 마.
 """.strip()
 
 
@@ -115,11 +132,40 @@ def oven_lines(user) -> str:
     return '\n'.join(lines)
 
 
+def baker_lines(user) -> str:
+    """취향 설문에서 답한 것만 적는다. 둘 다 비었으면 ''(칸을 뺀다). 닉네임·이메일은 넣지 않는다."""
+    profile = getattr(user, 'baking', None)
+    if profile is None:
+        return ''
+    lines = []
+    if profile.experience:
+        lines.append(f'베이킹 경험: {profile.get_experience_display()}')
+    if profile.interests:
+        lines.append(f'관심 베이킹: {", ".join(profile.interests)}')
+    return '\n'.join(lines)
+
+
+def baker_rules(user) -> str:
+    """[베이커 정보]를 어떻게 쓸지 알려 주는 규칙. 답한 항목의 규칙만, 둘 다 비었으면 ''."""
+    profile = getattr(user, 'baking', None)
+    if profile is None:
+        return ''
+    rules = []
+    if profile.experience in EXPERIENCE_TONE:
+        rules += [EXPERIENCE_TONE[profile.experience], TONE_LIMIT]
+    if profile.interests:
+        rules.append(INTEREST_RULE)
+    return '\n'.join(['[이 사용자에게 답하는 방식]', *rules]) if rules else ''
+
+
 def build_context(session) -> str:
     """① 컨텍스트 로드: 대화 앞에 한 번 넣는 시스템 메시지 본문."""
     from .services.analysis import build_version_info  # 분석과 같은 모양으로 버전을 글로 만든다
 
     parts = [f'[오븐 메모]\n{oven_lines(session.user)}']
+    baker = baker_lines(session.user)
+    if baker:
+        parts.append(f'[베이커 정보]\n{baker}')
     version = own_version(session)
     if version is not None:
         parts.append(
@@ -157,10 +203,12 @@ def recent_history(session) -> list[dict]:
 
 
 def build_messages(session, content: str) -> list[dict]:
+    rules = baker_rules(session.user)
     return [
         {'role': 'system', 'content': f'{CHAT_SYSTEM}\n\n{CHAT_TOOLS_RULE}\n\n{BAKING_GLOSSARY}'},
         {'role': 'system', 'content': build_context(session)},
         *recent_history(session),
+        *([{'role': 'system', 'content': rules}] if rules else []),
         {'role': 'user', 'content': content},
     ]
 
