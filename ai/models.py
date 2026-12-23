@@ -23,6 +23,8 @@ class AIAnalysis(models.Model):
     recommendations = models.JSONField('극복 글 추천', default=list, blank=True)
     # AI가 실제로 본 사진 id (앞 2장, 열지 못한 사진은 빠짐). 화면에 '사진 N장도 함께 봤어요' (OVENOTE-92)
     photo_ids = models.JSONField('분석에 쓴 사진', default=list, blank=True)
+    # 사진에서 본 증상 중 사용자가 태그로 고르지 않은 것 (메뉴 증상 이름, 최대 2개). 화면에 사진 소견으로 (OVENOTE-195·97)
+    photo_symptoms = models.JSONField('사진에서 본 증상', default=list, blank=True)
     # 분석 입력값(레시피·굽기·환경·목표·증상·추가 정보·사진) 해시. 지금 글과 다르면 analysisStale
     content_hash = models.CharField('입력 해시', max_length=64)
     model = models.CharField('모델', max_length=50, blank=True)

@@ -102,6 +102,8 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
     sources = serializers.SerializerMethodField()
     recommendations = serializers.SerializerMethodField()
     photos = serializers.SerializerMethodField()
+    # 사진에서만 보인 증상(태그에 없는 것, 메뉴 증상 이름). 이 기능 전에 한 분석·사진 없는 분석은 빈 목록 (OVENOTE-195)
+    photoSymptoms = serializers.ListField(source='photo_symptoms', child=serializers.CharField())
     promptVersion = serializers.CharField(source='prompt_version')
     createdAt = serializers.DateTimeField(source='created_at')
 
@@ -109,7 +111,7 @@ class AnalysisResultSerializer(serializers.ModelSerializer):
         model = AIAnalysis
         fields = [
             'analysisId', 'versionId', 'type', 'summary', 'cause', 'improvements', 'isGuess',
-            'sources', 'recommendations', 'photos', 'model', 'promptVersion', 'createdAt',
+            'sources', 'recommendations', 'photos', 'photoSymptoms', 'model', 'promptVersion', 'createdAt',
         ]
 
     def get_type(self, obj) -> str:
