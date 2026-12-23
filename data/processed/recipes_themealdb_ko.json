@@ -7036,206 +7036,23 @@
   "title": "자메이카 스파이스 번",
   "menu": "기타",
   "is_baked": true,
-  "ingredients": [
-   {
-    "name": "중력분",
-    "amount": 380,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 10,
-    "unit": "g"
-   },
-   {
-    "name": "계피가루",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "갈색 설탕",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "맥주",
-    "amount": 250,
-    "unit": "ml"
-   },
-   {
-    "name": "우유",
-    "amount": 80,
-    "unit": "ml"
-   },
-   {
-    "name": "꿀",
-    "amount": 60,
-    "unit": "ml"
-   },
-   {
-    "name": "무염버터",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "당밀",
-    "amount": 15,
-    "unit": "ml"
-   },
-   {
-    "name": "카라멜 소스",
-    "amount": 5,
-    "unit": "ml"
-   },
-   {
-    "name": "바닐라 추출물",
-    "amount": 5,
-    "unit": "ml"
-   },
-   {
-    "name": "건 크랜베리",
-    "amount": 75,
-    "unit": "g"
-   },
-   {
-    "name": "건 포도",
-    "amount": 75,
-    "unit": "g"
-   },
-   {
-    "name": "건 체리",
-    "amount": 75,
-    "unit": "g"
-   }
-  ],
-  "steps": [
-   "크랜베리, 건포도, 건체리를 맥주에 담가 30분간 둡니다.",
-   "오븐을 160도로 예열합니다.",
-   "8x4인치 로프 팬에 기름을 바릅니다.",
-   "큰 그릇에 중력분, 베이킹파우더, 계피가루, 소금을 섞습니다.",
-   "다른 그릇에 갈색 설탕, 달걀, 우유, 꿀, 녹인 버터, 당밀, 바닐라 추출물, 과일을 담근 맥주를 섞습니다.",
-   "과일은 따로 두고, 맥주만 섞어줍니다.",
-   "중력분 혼합물에서 2큰술을 덜어내고 과일에 묻힙니다.",
-   "마른 재료 가운데에 웰을 만들고 젖은 혼합물을 부어 섞습니다.",
-   "과일을 혼합물에 넣고 잘 섞습니다.",
-   "준비된 로프 팬에 혼합물을 붓고 50-60분간 굽습니다.",
-   "팬에서 5분간 식힌 후, 식힘망으로 옮겨 완전히 식힙니다."
-  ],
   "source": "TheMealDB",
   "sourceId": "53348",
   "sourceTitle": "Jamaican Spice Bun Recipe",
   "sourceUrl": "https://www.themealdb.com/meal/53348",
   "imageUrl": "https://www.themealdb.com/images/media/meals/08c5f41764791918.jpg",
-  "videoUrl": null
+  "skipped": true
  },
  {
   "title": "자메이카 고구마 푸딩",
   "menu": "기타",
   "is_baked": true,
-  "ingredients": [
-   {
-    "name": "고구마",
-    "amount": 907,
-    "unit": "g"
-   },
-   {
-    "name": "코코넛 밀크",
-    "amount": 360,
-    "unit": "ml"
-   },
-   {
-    "name": "흑설탕",
-    "amount": 225,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라 추출물",
-    "amount": 15,
-    "unit": "ml"
-   },
-   {
-    "name": "올스파이스",
-    "amount": 1,
-    "unit": "꼬집"
-   },
-   {
-    "name": "계피가루",
-    "amount": 5,
-    "unit": "꼬집"
-   },
-   {
-    "name": "넛맥가루",
-    "amount": 5,
-    "unit": "꼬집"
-   },
-   {
-    "name": "생강가루",
-    "amount": 2,
-    "unit": "꼬집"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "꼬집"
-   },
-   {
-    "name": "건포도",
-    "amount": 75,
-    "unit": "g"
-   },
-   {
-    "name": "코코넛 밀크",
-    "amount": 180,
-    "unit": "ml"
-   },
-   {
-    "name": "흑설탕",
-    "amount": 15,
-    "unit": "g"
-   },
-   {
-    "name": "계피가루",
-    "amount": 1,
-    "unit": "꼬집"
-   },
-   {
-    "name": "넛맥가루",
-    "amount": 1,
-    "unit": "꼬집"
-   }
-  ],
-  "steps": [
-   "오븐을 175도로 예열한다.",
-   "9인치 원형 팬이나 로프 팬에 기름을 바르고 유산지를 깐다.",
-   "잘라 놓은 고구마를 푸드 프로세서에 넣고 곱게 간다.",
-   "작은 그릇에 건포도를 중력분 2작은술에 버무린다.",
-   "큰 그릇에 간 고구마, 흑설탕, 중력분, 바닐라 추출물, 올스파이스, 계피가루, 넛맥가루, 생강가루, 소금을 넣고 섞는다.",
-   "코코넛 밀크 360ml를 넣고 반죽이 형성될 때까지 저어준다.",
-   "중력분에 버무린 건포도를 접어 넣는다.",
-   "준비한 팬에 반죽을 붓고 윗면을 고르게 한다.",
-   "덮지 않고 1시간 30분 동안 굽는다."
-  ],
   "source": "TheMealDB",
   "sourceId": "53344",
   "sourceTitle": "Jamaican Sweet Potato Pudding",
   "sourceUrl": "https://www.themealdb.com/meal/53344",
   "imageUrl": "https://www.themealdb.com/images/media/meals/xj9sa81764788866.jpg",
-  "videoUrl": "https://www.youtube.com/watch?v=8W8hZeGuiOc"
+  "skipped": true
  },
  {
   "title": "키 라임 파이",
@@ -8534,104 +8351,12 @@
   "title": "뉴욕 치즈케이크",
   "menu": "바스크 치즈케이크",
   "is_baked": true,
-  "ingredients": [
-   {
-    "name": "버터",
-    "amount": 85,
-    "unit": "g"
-   },
-   {
-    "name": "사워크림",
-    "amount": 390,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 15,
-    "unit": "g"
-   },
-   {
-    "name": "크림치즈",
-    "amount": 900,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 250,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "레몬즙",
-    "amount": 7,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 3,
-    "unit": "개"
-   },
-   {
-    "name": "사워크림",
-    "amount": 250,
-    "unit": "ml"
-   },
-   {
-    "name": "사워크림",
-    "amount": 150,
-    "unit": "ml"
-   },
-   {
-    "name": "설탕",
-    "amount": 15,
-    "unit": "g"
-   },
-   {
-    "name": "레몬즙",
-    "amount": 10,
-    "unit": "g"
-   }
-  ],
-  "steps": [
-   "오븐 중간 선반에 놓고 예열한다.",
-   "23cm 스프링폼 케이크 틀 바닥에 유산지를 깐다.",
-   "중간 팬에 버터를 녹인다.",
-   "비스킷 부스러기와 설탕을 넣고 고루 섞는다.",
-   "혼합물을 팬 바닥에 눌러 담고 10분간 굽는다.",
-   "식힘망에서 식힌다.",
-   "오븐 온도를 200도로 올린다.",
-   "믹서에 크림치즈를 넣고 중약속도로 2분간 휘핑한다.",
-   "설탕, 중력분, 소금을 넣고 저속으로 섞는다.",
-   "휘핑기로 교체하고 바닐라, 레몬 제스트, 레몬즙을 추가한다.",
-   "달걀을 하나씩 넣고 섞는다.",
-   "사워크림을 부드럽게 섞은 후 200ml를 측정해 넣는다.",
-   "부드럽고 가벼운 반죽이 될 때까지 섞는다.",
-   "스프링폼 틀의 옆면에 녹인 버터를 바르고 베이킹 시트에 올린다.",
-   "필링을 붓고, 덩어리가 있으면 칼로 눌러서 평평하게 한다.",
-   "10분간 굽고, 온도를 90도로 낮춰 25분 더 굽는다.",
-   "틀을 흔들어 보았을 때 약간 흔들리면 된다.",
-   "오븐을 끄고 문을 열어 2시간 동안 식힌다.",
-   "남은 사워크림, 설탕, 레몬즙을 섞어 토핑을 만든다.",
-   "치즈케이크 위에 고르게 펴 바르고, 덮개를 덮어 최소 8시간 또는 하룻밤 냉장한다.",
-   "스프링폼 틀의 가장자리를 칼로 돌려서 풀고, 틀을 열어 접시로 옮긴다."
-  ],
-  "bake": {
-   "ovenTemp": 90,
-   "bakeMinutes": 35,
-   "restMinutes": 120,
-   "restType": "휴지"
-  },
-  "servings": "8인분",
   "source": "TheMealDB",
   "sourceId": "52858",
   "sourceTitle": "New York cheesecake",
   "sourceUrl": "https://www.themealdb.com/meal/52858",
   "imageUrl": "https://www.themealdb.com/images/media/meals/swttys1511385853.jpg",
-  "videoUrl": "https://www.youtube.com/watch?v=tspdJ6hxqnc"
+  "skipped": true
  },
  {
   "title": "노천 럼 건포도 아이스크림",

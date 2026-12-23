@@ -43,7 +43,7 @@ def main() -> None:
     if args.with_themealdb:
         path = PROCESSED_DIR / "recipes_themealdb_ko.json"
         for r in json.loads(path.read_text(encoding="utf-8")):
-            if not r.get("is_baked"):
+            if r.get("skipped") or not r.get("is_baked"):
                 continue
             pk += 1
             fx.append({"model": f"{args.app}.seedrecipe", "pk": pk, "fields": {

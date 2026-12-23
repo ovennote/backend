@@ -3,12 +3,13 @@ import tempfile
 from io import StringIO
 from pathlib import Path
 
+from django.contrib.auth import get_user_model
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APITestCase
 
-from bakings.models import Menu, Version
+from bakings.models import BakingPage, Menu, Version
 from bakings.serializers import BakeSerializer, IngredientSerializer
 
 from .models import Recipe
@@ -40,11 +41,11 @@ class LoadRecipesCommandTests(TestCase):
         load_menus()
         output = load_recipes()
 
-        self.assertIn('245개', output)
+        self.assertIn('211개', output)
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.SEED).count(), 22)
-        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).count(), 104)
+        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.YOUTUBE).count(), 73)
         # TheMealDB는 오븐을 쓰는 레시피만
-        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.THEMEALDB).count(), 106)
+        self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.THEMEALDB).count(), 103)
         # NCS 학습모듈 배합표 (OVENOTE-141). 우리 메뉴와 분명히 같은 것만 메뉴가 붙고, 학습모듈 이름이 출처로 남는다
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.NCS).count(), 13)
         chiffon = Recipe.objects.get(source_type=Recipe.SourceType.NCS, title='시폰케이크')
@@ -68,8 +69,26 @@ class LoadRecipesCommandTests(TestCase):
         load_recipes()
         Recipe.objects.filter(title='기본 마카롱').update(oven_temp=999)
         load_recipes()
-        self.assertEqual(Recipe.objects.count(), 245)
+        self.assertEqual(Recipe.objects.count(), 211)
         self.assertEqual(Recipe.objects.get(title='기본 마카롱').oven_temp, 150)
+
+    def test_skipped_recipes_are_removed_from_existing_db(self):
+        """파일에서 뺀 레시피는 이미 적재된 DB에서도 지워지고, 그 레시피로 시작한 페이지는 남는다."""
+        load_menus()
+        url = 'https://www.themealdb.com/meal/1'
+        meal = {'title': '레몬 타르트', 'menu': '타르트', 'is_baked': True, 'ingredients': [], 'steps': [],
+                'bake': None, 'sourceUrl': url}
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = write_json(tmp, 'empty.json', [])
+            files = {'seed': empty, 'youtube': empty, 'ncs': empty}
+            load_recipes(themealdb=write_json(tmp, 'meal.json', [meal]), **files)
+            recipe = Recipe.objects.get(source_url=url)
+            user = get_user_model().objects.create_user(email='a@a.com', password='pw12345!', nickname='가')
+            page = BakingPage.objects.create(user=user, menu=recipe.menu, title='내 타르트', base_recipe=recipe)
+            load_recipes(themealdb=write_json(tmp, 'meal.json', [{**meal, 'skipped': True}]), **files)
+        self.assertFalse(Recipe.objects.exists())
+        page.refresh_from_db()
+        self.assertIsNone(page.base_recipe)
 
     def test_loaded_recipes_fit_version_form(self):
         """재료·굽기를 그대로 ver.1 작성 폼에 옮겨도 버전 검증을 통과해야 한다."""

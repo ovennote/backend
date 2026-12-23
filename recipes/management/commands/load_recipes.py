@@ -78,6 +78,7 @@ class Command(BaseCommand):
         menu_by_name = {m.name: m for m in menus.values() if m.category != Menu.Category.OTHER}
 
         counts = {}
+        skipped_urls = []  # 파일에 "skipped": true 로 적힌, 서비스에서 뺀 레시피의 원문 링크
 
         def upsert(lookup, fields):
             source_type = lookup['source_type']
@@ -111,6 +112,7 @@ class Command(BaseCommand):
         # 외부 레시피는 원문 링크가 고유하다
         for r in read_json(youtube):
             if r.get('skipped'):
+                skipped_urls.append(r['sourceUrl'])
                 continue
             upsert(
                 {'source_type': Recipe.SourceType.YOUTUBE, 'source_url': r['sourceUrl']},
@@ -119,6 +121,9 @@ class Command(BaseCommand):
             )
 
         for r in read_json(themealdb):
+            if r.get('skipped'):
+                skipped_urls.append(r['sourceUrl'])
+                continue
             # 오븐을 쓰지 않는 레시피(튀김·냉장 디저트 등)는 서비스 범위 밖
             if not r.get('is_baked'):
                 continue
@@ -135,6 +140,9 @@ class Command(BaseCommand):
                 {**common(r), 'menu': menu_by_name.get(r.get('menu')),
                  'source_name': (r.get('sourceName') or 'NCS 학습모듈')[:100], 'source_url': r.get('sourceUrl') or ''},
             )
+
+        # 전에 적재해 둔 DB(배포 서버)에서도 뺀 레시피를 지운다. 이 레시피로 시작한 베이킹 페이지는 남고 연결만 비워진다
+        Recipe.objects.filter(source_url__in=skipped_urls).delete()
 
         tag_recipes(Recipe.objects.select_related('menu'))  # 난이도·핵심 기술도 같이 채운다 (OVENOTE-113)
         # 자동 검수: 통과하면 verified=True (파일에 verified=true 로 적힌 팀 확인 레시피는 그대로) (OVENOTE-142)
