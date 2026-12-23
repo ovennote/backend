@@ -711,7 +711,7 @@ class ChatToolTests(TestCase):
     def test_tool_list(self):
         names = [t['function']['name'] for t in TOOLS]
         self.assertEqual(names, ['search_baking_knowledge', 'get_my_bake_history', 'get_my_version_detail',
-                                 'get_current_weather'])
+                                 'calculate_ingredient_amounts', 'get_current_weather'])
 
     def test_history_is_only_mine(self):
         result = run_tool('get_my_bake_history', {'limit': 5}, self.me)

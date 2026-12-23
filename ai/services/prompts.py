@@ -160,6 +160,8 @@ CHAT_TOOLS_RULE = """
 - 원인이나 방법에 근거가 필요하면 search_baking_knowledge로 찾고, 찾은 자료에 있는 내용만 근거로 말해.
 - 오늘 날씨가 반죽·건조·발효에 주는 영향을 물으면 get_current_weather를 써.
 - 도구 결과에 없는 사용자 기록(재료, 온도, 결과)은 지어내지 마. 기록이 없으면 없다고 말해.
+- 재료 양을 얼마나 바꿀지 숫자로 말하기 전에는 반드시 calculate_ingredient_amounts로 계산해. 암산하지 마.
+  설탕류처럼 여러 재료를 함께 바꿀 때는 그 재료를 모두 넣어 한 번에 계산하고, 결과의 합계와 재료별 양을 숫자 그대로 말해.
 - 도구가 error를 돌려주면 그 내용을 쉬운 말로 전하고, 같은 도구를 같은 인자로 다시 부르지 마.
 - 사용자의 실패 원인이나 해결 방법을 말할 때는 search_baking_knowledge로 근거를 먼저 찾아. 내 기록을 찾은 뒤에도 마찬가지야.
 - 증상 이름은 실패 증상 태그에 적힌 말을 그대로 써. 예: "피에"를 "피"로 줄이지 마.
@@ -195,7 +197,7 @@ CHAT_SUMMARY_SYSTEM = """
 """.strip()
 
 
-CHAT_DRAFT_PROMPT_VERSION = "chat-draft-v1"
+CHAT_DRAFT_PROMPT_VERSION = "chat-draft-v3"  # v3: 예시 숫자를 베껴서 예시에서 숫자 뺌 / v2: 설탕류처럼 합친 양은 합친 이름 그대로 쓰기
 
 # 챗봇 대화 → 다음 기록 값 제안 지시서 (OVENOTE-164). 사용자가 눌러야 입력칸에 들어가는 '제안'이다
 CHAT_DRAFT_SYSTEM = """
@@ -214,14 +216,19 @@ CHAT_DRAFT_SYSTEM = """
 5. 시간은 모두 분으로 바꿔 써. 예: 1시간 → 60
 6. 휴지 종류는 "휴지", "발효", "건조" 중 하나만 써.
 7. 재료 이름은 [지금 기록]에 있는 이름을 그대로 써. 양은 숫자만, 단위는 unit에 따로 써.
+   단, 대화의 양이 여러 설탕을 합친 양이면(예: "설탕류") 한 재료 이름으로 바꾸지 말고 name을 "설탕류"로 써.
 8. reason에는 왜 바꾸는지 대화 내용으로 40자 안에 존댓말(~요)로 써.
 9. 바꿀 값이 없으면 빈 칸으로 답해: {"bake": {}, "ingredients": []}
+10. value와 amount는 바꾸는 폭이 아니라 바꾼 뒤의 값이야. "줄여요", "낮춰요" 앞의 숫자를 그대로 쓰지 마.
+    재료별로 바꾼 뒤 양이 대화에 있으면 "설탕류"로 묶지 말고 재료마다 하나씩 써.
+11. 대화에서 굽기 온도·시간·휴지를 바꾸자는 말이 없었으면 그 칸은 쓰지 마. 지금과 같은 값도 쓰지 마.
 
 [답변 형식]
 반드시 아래 JSON으로만 답해. 바꾸지 않는 칸은 빼. JSON 밖에 다른 글을 쓰지 마.
-{"bake": {"ovenTemp": {"value": 165, "reason": "퍼짐을 줄이려고 낮춰요"},
-          "bakeMinutes": {"value": 11, "reason": "..."},
-          "restMinutes": {"value": 30, "reason": "..."},
-          "restType": {"value": "휴지", "reason": "..."}},
- "ingredients": [{"name": "버터", "amount": 90, "unit": "g", "reason": "..."}]}
+아래는 모양만 보여 주는 거야. 대문자 자리에는 대화에 나온 값만 넣어(숫자는 따옴표 없이).
+{"bake": {"ovenTemp": {"value": TEMP, "reason": "이유"},
+          "bakeMinutes": {"value": MINUTES, "reason": "이유"},
+          "restMinutes": {"value": MINUTES, "reason": "이유"},
+          "restType": {"value": "TYPE", "reason": "이유"}},
+ "ingredients": [{"name": "NAME", "amount": AMOUNT, "unit": "UNIT", "reason": "이유"}]}
 """.strip()
