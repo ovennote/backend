@@ -236,6 +236,10 @@ class ChatDraftSerializer(serializers.Serializer):
     baseVersionId = serializers.IntegerField(allow_null=True)
     baseVersionNo = serializers.IntegerField(allow_null=True)
     suggestions = ChatDraftSuggestionSerializer(many=True)
+    steps = serializers.ListField(
+        child=serializers.CharField(),
+        help_text='대화에서 고른 만드는 순서(한 줄에 한 단계). 대화에 순서가 없으면 [] (OVENOTE-202)',
+    )
 
 
 class ChatRecordPageRequestSerializer(serializers.Serializer):

@@ -336,25 +336,26 @@ class ChatRecordDraftView(APIView):
             return Response(DRAFT_EMPTY, status=status.HTTP_400_BAD_REQUEST)
 
         stamp = f'{base.pk}-{base.updated_at.timestamp()}' if base else 'none'
-        key = f'chat-draft:{session.pk}:{messages[-1].pk}:{stamp}'
-        suggestions = cache.get(key)
-        if suggestions is None:
+        key = f'chat-draft-v2:{session.pk}:{messages[-1].pk}:{stamp}'  # v2: 과정(steps)이 더해진 모양 (OVENOTE-202)
+        draft = cache.get(key)
+        if draft is None:
             lock = f'chat-draft-lock:{session.pk}'
             if not cache.add(lock, 1, LOCK_SECONDS):
                 return Response(DRAFT_IN_PROGRESS, status=status.HTTP_409_CONFLICT)
             try:
-                suggestions = suggest_draft(session, messages, base)
+                draft = suggest_draft(session, messages, base)
             except DraftFailed:
                 return Response(DRAFT_LLM_ERROR, status=status.HTTP_502_BAD_GATEWAY)
             finally:
                 cache.delete(lock)
-            cache.set(key, suggestions, DRAFT_CACHE_SECONDS)
+            cache.set(key, draft, DRAFT_CACHE_SECONDS)
 
         return Response(ChatDraftSerializer({
             'sessionId': session.pk,
             'baseVersionId': base.pk if base else None,
             'baseVersionNo': base.version_no if base else None,
-            'suggestions': suggestions,
+            'suggestions': draft['suggestions'],
+            'steps': draft['steps'],
         }).data)
 
 
