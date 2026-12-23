@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from config.uploads import clean_image
 
+from .models import BakingProfile
 from .withdrawal import WITHDRAWN_NICKNAME
 
 User = get_user_model()
@@ -219,6 +220,42 @@ class OvenProfileSerializer(serializers.Serializer):
 
     def validate_memo(self, value):
         return value.strip()
+
+
+# ---- 베이킹 취향 설문 (OVENOTE-190) ----
+
+BAKING_INTERESTS_MAX = 20  # 중분류는 10개 남짓. 이상한 요청만 막는다
+
+
+class BakingProfileSerializer(serializers.Serializer):
+    """GET·PUT /users/me/baking-profile/. PUT은 전체 교체라 보내지 않은 항목은 비워진다('' / []).
+    빈 값으로 PUT하면 '건너뜀'으로 저장돼 updatedAt이 생긴다(다시 묻지 않음)."""
+
+    experience = serializers.ChoiceField(
+        choices=BakingProfile.Experience.choices, required=False, allow_blank=True, default='',
+        help_text='first 처음이에요 / some 몇 번 해 봤어요 / regular 꾸준히 굽고 있어요 / confident 자신 있어요. 빈 값 = 답하지 않음',
+    )
+    experienceLabel = serializers.SerializerMethodField(help_text='경험의 화면 문구. 답하지 않았으면 빈 값')
+    interests = serializers.ListField(
+        child=serializers.CharField(max_length=30), required=False, default=list, max_length=BAKING_INTERESTS_MAX,
+        help_text='관심 있는 베이킹: GET /menus/의 group(중분류) 이름 목록',
+    )
+    updatedAt = serializers.DateTimeField(
+        source='updated_at', read_only=True, allow_null=True, help_text='null이면 아직 설문을 보지 않음',
+    )
+
+    def get_experienceLabel(self, obj) -> str:
+        return obj.get_experience_display() if obj.experience else ''
+
+    def validate_interests(self, value):
+        from bakings.models import Menu
+
+        names = list(dict.fromkeys(v.strip() for v in value if v.strip()))  # 공백 제거 + 중복 제거(순서 유지)
+        known = set(Menu.objects.exclude(group='').values_list('group', flat=True))
+        unknown = [n for n in names if n not in known]
+        if unknown:
+            raise serializers.ValidationError(f"없는 분류예요: {', '.join(unknown)}")
+        return names
 
 
 # ---- 팔로우 (OVENOTE-49, API 명세 2장) ----

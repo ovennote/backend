@@ -27,7 +27,7 @@ def withdrawn_nickname(user_id):
 
 
 def withdraw(user):
-    from accounts.models import Follow, OvenProfile
+    from accounts.models import BakingProfile, Follow, OvenProfile
     from ai.models import ChatSession
     from bakings.models import VersionPhoto
     from community.models import Bookmark, Like
@@ -43,6 +43,7 @@ def withdraw(user):
         Follow.objects.filter(following=user).delete()
         ChatSession.objects.filter(user=user).delete()
         OvenProfile.objects.filter(user=user).delete()
+        BakingProfile.objects.filter(user=user).delete()
 
         for token in OutstandingToken.objects.filter(user=user):
             BlacklistedToken.objects.get_or_create(token=token)

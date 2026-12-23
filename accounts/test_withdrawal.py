@@ -11,7 +11,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from accounts.models import Follow, OvenProfile
+from accounts.models import BakingProfile, Follow, OvenProfile
 from ai.models import ChatSession
 from bakings.models import BakingPage, Menu, Version, VersionPhoto
 from community.models import Bookmark, Comment, Like
@@ -44,6 +44,7 @@ class WithdrawalTests(TestCase):
         Follow.objects.create(follower=self.other, following=self.me)
         ChatSession.objects.create(user=self.me, title='마카롱 상담')
         OvenProfile.objects.create(user=self.me, oven_type='컨벡션', temp_offset=10)
+        BakingProfile.objects.create(user=self.me, experience='some')
         self.my_comment = Comment.objects.create(user=self.me, version=self.other_version, content='저도 그랬어요')
         # 남이 내 글에 남긴 것 → 내 글과 함께 사라진다
         Comment.objects.create(user=self.other, version=self.my_version, content='응원해요')
@@ -99,6 +100,7 @@ class WithdrawalTests(TestCase):
         self.assertFalse(Follow.objects.filter(following=self.me).exists())
         self.assertFalse(ChatSession.objects.filter(user=self.me).exists())
         self.assertFalse(OvenProfile.objects.filter(user=self.me).exists())
+        self.assertFalse(BakingProfile.objects.filter(user=self.me).exists())
         # 남의 기록은 그대로
         self.assertTrue(Version.objects.filter(pk=self.other_version.pk).exists())
 

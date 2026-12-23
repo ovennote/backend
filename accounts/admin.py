@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Follow, OvenProfile, User
+from .models import BakingProfile, Follow, OvenProfile, User
 
 
 class OvenProfileInline(admin.StackedInline):
@@ -10,9 +10,15 @@ class OvenProfileInline(admin.StackedInline):
     extra = 0
 
 
+class BakingProfileInline(admin.StackedInline):
+    model = BakingProfile
+    can_delete = False
+    extra = 0
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    inlines = [OvenProfileInline]
+    inlines = [OvenProfileInline, BakingProfileInline]
     ordering = ('-date_joined',)
     list_display = ('email', 'nickname', 'is_staff', 'is_active', 'date_joined')
     search_fields = ('email', 'nickname')

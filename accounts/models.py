@@ -88,6 +88,31 @@ class OvenProfile(models.Model):
         return f'{self.user.nickname}의 오븐'
 
 
+class BakingProfile(models.Model):
+    """베이킹 취향 설문 (OVENOTE-190). 온보딩에서 받는 경험·관심 베이킹. 둘 다 건너뛸 수 있다.
+    행이 있으면 설문을 한 번 본 것(답했거나 건너뜀), 없으면 아직 안 본 것.
+    AI(추천·분석·챗봇)는 getattr(user, 'baking', None)으로 읽는다."""
+
+    class Experience(models.TextChoices):
+        FIRST = 'first', '처음이에요'
+        SOME = 'some', '몇 번 해 봤어요'
+        REGULAR = 'regular', '꾸준히 굽고 있어요'
+        CONFIDENT = 'confident', '자신 있어요'
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='baking')
+    experience = models.CharField('베이킹 경험', max_length=10, choices=Experience.choices, blank=True)
+    # 관심 있는 베이킹: 메뉴 중분류(Menu.group) 이름 목록. 예: ["쿠키·구움과자", "식사빵"]
+    interests = models.JSONField('관심 있는 베이킹', default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = '베이킹 취향'
+        verbose_name_plural = '베이킹 취향'
+
+    def __str__(self):
+        return f'{self.user.nickname}의 베이킹 취향'
+
+
 class Follow(models.Model):
     """팔로우 (ERD 수정안 3. Follow). 같은 사람을 두 번, 자기 자신을 팔로우할 수 없다."""
 
