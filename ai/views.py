@@ -89,6 +89,7 @@ def _save(version, outcome, current_hash):
             'sources': outcome['sources'],
             'recommendations': safe_find_recommendations(version),
             'photo_ids': outcome.get('photo_ids', []),
+            'photo_symptoms': outcome.get('photo_symptoms', []),
             'content_hash': current_hash,
             'model': outcome['model'],
             'prompt_version': outcome['prompt_version'],
