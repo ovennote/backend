@@ -65,7 +65,8 @@ class RecommendedRecipesView(APIView):
     """GET /api/v1/recipes/recommended/?size — 내 실패와 실력에 맞춘 레시피 추천 (OVENOTE-110)
 
     고르는 규칙은 ai.services.recipe_recommend(OVENOTE-114)에 있다. AI(GMS)는 부르지 않는다.
-    기록이 없는 새 사용자는 서로 다른 메뉴의 쉬운 레시피가 나온다. 이미 시작해 본 레시피는 빠진다.
+    기록이 없는 새 사용자는 서로 다른 메뉴의 쉬운 레시피가 나온다. 취향 설문에 답했으면 경험에 맞는 난이도와
+    관심 분야 레시피가 먼저 나온다. 이미 시작해 본 레시피는 빠진다.
     """
 
     @extend_schema(

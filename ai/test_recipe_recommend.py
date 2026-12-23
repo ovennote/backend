@@ -2,10 +2,11 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
+from accounts.models import BakingProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 from recipes.models import Recipe
 
-from .services.recipe_recommend import recommend_recipes, skill_level
+from .services.recipe_recommend import blend_level, recommend_recipes, skill_level
 
 User = get_user_model()
 
@@ -114,6 +115,79 @@ class RecipeRecommendTests(TestCase):
             self.page(self.me, menu, [self.no_feet] if menu == self.macaron else [])
         for _ in range(50):
             self.recipe('추가', None, 'easy', [])
-        # 극복 수 1 + 시작한 레시피 1 + 최근 페이지·버전·증상 3 + 레시피 1 = 6 (기록·레시피가 늘어도 그대로)
-        with self.assertNumQueries(6):
+        # 극복 수 1 + 시작한 레시피 1 + 최근 페이지·버전·증상 3 + 취향 설문 1 + 레시피 1 = 7 (기록·레시피가 늘어도 그대로)
+        with self.assertNumQueries(7):
             recommend_recipes(self.me)
+
+    # ---- 베이킹 취향 설문 (BakingProfile) ----
+
+    def survey(self, experience='', interests=()):
+        BakingProfile.objects.update_or_create(
+            user=self.me, defaults={'experience': experience, 'interests': list(interests)})
+        self.me = User.objects.get(pk=self.me.pk)  # 앞에서 읽어 둔 설문이 남지 않게 새로 읽는다
+
+    def set_groups(self):
+        for menu, group in [(self.macaron, '쿠키·구움과자'), (self.cookie, '쿠키·구움과자'),
+                            (self.madeleine, '쿠키·구움과자'), (self.bread, '식사빵')]:
+            menu.group = group
+            menu.save()
+
+    def levels(self, items):
+        return [Recipe.objects.get(id=i).difficulty for i in self.ids(items)]
+
+    def test_skipped_survey_changes_nothing(self):
+        self.set_groups()
+        # 새 사용자일 때도, 기록이 있을 때도 설문 행이 없는 것과 건너뛴 것(빈 값)의 결과가 같다
+        new_before = recommend_recipes(self.me, k=10)
+        self.survey()
+        self.assertEqual(recommend_recipes(self.me, k=10), new_before)
+        self.assertTrue(all(item['reason'] == '새로 도전해 볼 쉬운 레시피' for item in new_before))
+
+        self.page(self.me, self.macaron, [self.no_feet])
+        items = recommend_recipes(self.me)
+        # 점수는 설문이 생기기 전 비율 그대로: 기술 1 × 0.6 + 한 단계 위 0.6 × 0.3 + 같은 메뉴 0.1
+        self.assertEqual((items[0]['recipeId'], items[0]['score']), (self.r['마카롱 쉬운'].id, 0.88))
+
+    def test_new_confident_user_gets_harder_recipes(self):
+        self.survey('confident')
+        items = recommend_recipes(self.me, k=3)
+        self.assertEqual(self.levels(items), ['hard', 'normal', 'normal'])
+        self.assertEqual(items[0]['reason'], '새로 도전해 볼 어려운 레시피')
+        self.assertEqual(items[1]['reason'], '새로 도전해 볼 보통 난이도 레시피')
+
+    def test_new_user_gets_interest_recipes_first(self):
+        self.set_groups()
+        self.survey('first', ['식사빵'])
+        items = recommend_recipes(self.me)
+        # 관심 분야(식빵, 보통)가 쉬운 레시피보다 먼저, 남는 자리는 서로 다른 메뉴의 쉬운 레시피부터
+        self.assertEqual(self.ids(items)[:3], [self.r['식빵'].id, self.r['초코칩쿠키'].id, self.r['쉬운 머핀'].id])
+        self.assertEqual(items[0]['reason'], '관심 있다고 고른 식사빵 · 새로 도전해 볼 보통 난이도 레시피')
+        self.assertNotIn('관심', items[1]['reason'])
+
+    def test_empty_group_never_matches_interest(self):
+        self.survey('', ['식사빵'])  # 메뉴의 중분류가 모두 비어 있음
+        self.assertFalse(any('관심' in item['reason'] for item in recommend_recipes(self.me, k=10)))
+
+    def test_interest_adds_score_and_reason_with_records(self):
+        self.set_groups()
+        self.page(self.me, self.macaron, [self.no_feet])
+        self.survey('', ['쿠키·구움과자'])
+        top = recommend_recipes(self.me)[0]
+        # 기술 0.55 + 한 단계 위 0.6 × 0.25 + 같은 메뉴 0.1 + 관심 분야 0.1
+        self.assertEqual((top['recipeId'], top['score']), (self.r['마카롱 쉬운'].id, 0.9))
+        self.assertEqual(top['reason'], '피에 없음을 줄이는 마카로나주 연습 · 관심 있다고 고른 쿠키·구움과자'
+                                        ' · 한 단계 위 보통 난이도에 도전')
+
+    def test_survey_level_only_counts_with_few_pages(self):
+        self.assertEqual(blend_level('easy', 'regular', 0), 'normal')
+        self.assertEqual(blend_level('easy', 'confident', 2), 'hard')
+        self.assertEqual(blend_level('normal', 'first', 2), 'normal')  # 설문이 기록 실력을 낮추지는 않는다
+        self.assertEqual(blend_level('easy', 'confident', 3), 'easy')
+        self.assertEqual(blend_level('easy', '', 0), 'easy')
+
+    def test_three_pages_ignore_survey_experience(self):
+        for menu in (self.macaron, self.cookie, self.bread):
+            self.page(self.me, menu)
+        before = recommend_recipes(self.me, k=10)
+        self.survey('confident')
+        self.assertEqual(recommend_recipes(self.me, k=10), before)
