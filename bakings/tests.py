@@ -17,9 +17,9 @@ def load(**kwargs):
 class LoadMenusCommandTests(TestCase):
     def test_loads_team_seed(self):
         load()
-        # 팀 시드 22개 + 분류표의 새 메뉴 19개 (OVENOTE-172). 증상 태그는 팀 시드에만
+        # 팀 시드 22개 + 분류표의 새 메뉴 19개 (OVENOTE-172). 증상 태그 166 + 보강 82 + 메뉴별 '기타' 41 (OVENOTE-177)
         self.assertEqual(Menu.objects.count(), 41)
-        self.assertEqual(SymptomTag.objects.count(), 166)
+        self.assertEqual(SymptomTag.objects.count(), 289)
 
         macaron = Menu.objects.get(pk=1)
         self.assertEqual(macaron.name, '마카롱')
@@ -36,7 +36,7 @@ class LoadMenusCommandTests(TestCase):
         load()
         load()
         self.assertEqual(Menu.objects.count(), 41)
-        self.assertEqual(SymptomTag.objects.count(), 166)
+        self.assertEqual(SymptomTag.objects.count(), 289)
 
     def test_updates_changed_seed(self):
         load()
@@ -67,7 +67,7 @@ class LoadMenusCommandTests(TestCase):
         macaron = Menu.objects.get(name='마카롱')
         self.assertEqual((macaron.category, macaron.group), ('제과', '쿠키·구움과자'))
         butter = Menu.objects.get(name='버터쿠키')
-        self.assertEqual((butter.pk, butter.group, butter.symptoms.count()), (23, '쿠키·구움과자', 4))
+        self.assertEqual((butter.pk, butter.group, butter.symptoms.count()), (23, '쿠키·구움과자', 7))  # 4 + 보강 2 + 기타 (OVENOTE-177)
         # 새 메뉴도 증상 태그가 있어야 글을 저장할 수 있다
         self.assertFalse(Menu.objects.filter(symptoms__isnull=True).exists())
         self.assertEqual(Menu.objects.get(name='도넛').aliases, ['도너츠', '도나쓰'])

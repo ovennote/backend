@@ -131,7 +131,9 @@ class DashboardView(APIView):
             'analyzedVersionCount': AIAnalysis.objects.filter(version__page__user=user).count(),
             'activity': monthly_activity([(v.created_at.astimezone(tz), v.rating) for v in versions], now),
             'symptoms': symptom_summary({
-                page_id: [[(t.pk, t.name, t.menu.name) for t in v.symptoms.all()] for v in page_versions]
+                # '기타'는 '자주 만난 증상'으로 셀 이름이 아니다 (OVENOTE-177)
+                page_id: [[(t.pk, t.name, t.menu.name) for t in v.symptoms.all() if not t.is_other]
+                          for v in page_versions]
                 for page_id, page_versions in by_page.items()
             }),
             'changes': change_counts([

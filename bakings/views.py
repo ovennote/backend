@@ -73,7 +73,7 @@ class MenuSymptomListView(PublicAPIView):
         menu = Menu.objects.filter(pk=menu_id).first()
         if menu is None:
             return Response(MENU_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-        return Response(SymptomSerializer(menu.symptoms.all(), many=True).data)
+        return Response(SymptomSerializer(menu.symptoms.in_display_order(), many=True).data)
 
 
 class SymptomListView(PublicAPIView):
@@ -84,7 +84,7 @@ class SymptomListView(PublicAPIView):
 
     @extend_schema(responses=SymptomWithMenuSerializer(many=True), tags=['menus'])
     def get(self, request):
-        return Response(SymptomWithMenuSerializer(SymptomTag.objects.order_by('menu_id', 'id'), many=True).data)
+        return Response(SymptomWithMenuSerializer(SymptomTag.objects.in_display_order(), many=True).data)
 
 
 class PageCreateView(APIView):

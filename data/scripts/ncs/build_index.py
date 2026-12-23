@@ -25,6 +25,8 @@ def seed_docs() -> list[dict]:
     docs = []
     for m in menus:
         for s in m["symptoms"]:
+            if not s["causes"]:
+                continue  # '기타'처럼 원인·개선법이 없는 태그는 자료가 아니다 (OVENOTE-177)
             text = (
                 f"[{m['name']}] 증상: {s['name']} - {s['description']}\n"
                 f"주요 원인: {'; '.join(s['causes'])}\n"
