@@ -1,7 +1,8 @@
-"""python manage.py eval_analysis [--ids 1,5] [--limit 100] [--dry]
+"""python manage.py eval_analysis [--ids 1,5] [--limit 100] [--experience first] [--dry]
 
 정답을 미리 정해 둔 기록(ai/eval/cases.json)으로 실제 GMS 분석을 돌리고 채점한다. 크레딧을 쓴다(1개에 약 7).
 메모리 안의 임시 DB에서 돌아서 내 DB에는 아무것도 저장되지 않는다. 결과는 ai/eval/results/에 남는다(깃에는 안 올린다).
+--experience를 주면 취향 설문에 그렇게 답한 회원으로 돌린다(설명 방식만 달라지고 원인 정답률은 그대로인지 확인용).
 자동 채점은 낱말로 보는 것이라, 마지막 판단은 사람이 원인 문장을 읽고 한다.
 """
 import json
@@ -15,7 +16,7 @@ from django.db import connection
 from django.db.models import Sum
 from django.test import override_settings
 
-from accounts.models import User
+from accounts.models import BakingProfile, User
 from ai.models import LlmUsage
 from ai.services.analysis import analyze_version, canonical_variable
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
@@ -62,9 +63,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--ids', default='', help='돌릴 번호. 예: 1,5,12 (비우면 전부)')
         parser.add_argument('--limit', type=float, default=100, help='이만큼 크레딧을 쓰기 전에 멈춘다')
+        parser.add_argument('--experience', default='', choices=['', *BakingProfile.Experience.values],
+                            help='시험 회원의 베이킹 경험. 비우면 설문에 답하지 않은 회원')
         parser.add_argument('--dry', action='store_true', help='기록만 만들어 보고 GMS는 부르지 않는다')
 
-    def handle(self, *args, ids='', limit=100, dry=False, **options):
+    def handle(self, *args, ids='', limit=100, experience='', dry=False, **options):
         cases = json.loads((EVAL_DIR / 'cases.json').read_text(encoding='utf-8'))
         if ids:
             wanted = {int(i) for i in ids.split(',')}
@@ -75,12 +78,14 @@ class Command(BaseCommand):
             with override_settings(SIMILAR_INDEX_ENABLED=False):  # 저장할 때 임베딩(GMS)을 부르지 않게
                 for name in ('load_menus', 'load_recipes'):
                     call_command(name, stdout=self.stderr)
-                self._run(cases, limit, dry)
+                self._run(cases, limit, dry, experience)
         finally:
             connection.creation.destroy_test_db(old_name, verbosity=0)
 
-    def _run(self, cases, limit, dry):
+    def _run(self, cases, limit, dry, experience=''):
         user = User.objects.create_user(email='eval@test.invalid', password=None, nickname='분석시험')
+        if experience:
+            BakingProfile.objects.create(user=user, experience=experience)
         rows, spent = [], 0
         for case in cases:
             version = build(case, user)
@@ -105,7 +110,7 @@ class Command(BaseCommand):
         if dry:
             self.stdout.write(f'기록 {len(cases)}개를 문제없이 만들었어요 (GMS 안 부름).')
             return
-        out = EVAL_DIR / 'results' / f'{datetime.now():%Y%m%d-%H%M%S}.json'
+        out = EVAL_DIR / 'results' / f"{datetime.now():%Y%m%d-%H%M%S}{f'-{experience}' if experience else ''}.json"
         out.parent.mkdir(exist_ok=True)
         out.write_text(json.dumps(rows, ensure_ascii=False, indent=1, default=str), encoding='utf-8')
         right = sum(r['marks']['cause'] for r in rows)
