@@ -13,7 +13,9 @@ class DashboardQuerySerializer(serializers.Serializer):
 class DashboardStatsSerializer(serializers.Serializer):
     pageCount = serializers.IntegerField(help_text='내 베이킹 페이지 수')
     versionCount = serializers.IntegerField(help_text='누적 버전 수 (비공개 포함)')
-    overcomeCount = serializers.IntegerField(help_text='극복 완료 페이지 수 (별 5개 버전이 있는 페이지)')
+    overcomeCount = serializers.IntegerField(
+        help_text='성공한 페이지 수 (결과 만족 또는 별 5개 기록이 있는 페이지, 한 번에 성공 포함)')
+    firstTryCount = serializers.IntegerField(help_text='그중 첫 기록부터 성공한(한 번에 성공) 페이지 수')
     versionsThisMonth = serializers.IntegerField(help_text='이번 달에 쓴 버전 수 (KST)')
     versionsLastMonth = serializers.IntegerField(help_text='지난달에 쓴 버전 수 (KST)')
 
@@ -24,7 +26,8 @@ class DashboardPageSerializer(serializers.Serializer):
     menu = MenuBriefSerializer()
     status = serializers.CharField()
     versionCount = serializers.IntegerField()
-    overcome = serializers.BooleanField()
+    overcome = serializers.BooleanField(help_text='성공한 기록이 있는 페이지 (극복 또는 한 번에 성공)')
+    firstTry = serializers.BooleanField(help_text='첫 기록부터 성공 (한 번에 성공)')
     lastBakedAt = serializers.DateTimeField(help_text='마지막 버전 작성 시각, 버전이 없으면 페이지 생성 시각')
     latestVersionId = serializers.IntegerField(allow_null=True, help_text='가장 최근 버전 (OVENOTE-168). 버전이 없으면 null')
     latestRating = serializers.IntegerField(allow_null=True, help_text='가장 최근 버전의 별점. 없으면 null')

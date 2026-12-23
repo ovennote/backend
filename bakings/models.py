@@ -144,6 +144,12 @@ class Version(models.Model):
         KMA = 'KMA', '기상청'
         USER = 'USER', '직접 입력'
 
+    class Outcome(models.TextChoices):
+        """이번 결과 (OVENOTE-179). 실패만 증상 태그가 필수, 만족이면 증상·AI 분석이 없다."""
+        FAIL = 'fail', '실패했어요'
+        PARTIAL = 'partial', '잘 됐지만 아쉬워요'
+        SUCCESS = 'success', '만족스러워요'
+
     page = models.ForeignKey(BakingPage, on_delete=models.CASCADE, related_name='versions', verbose_name='페이지')
     version_no = models.PositiveSmallIntegerField('버전 번호')
     # [{name, amount, unit}] / 문자열 배열 — Recipe와 같은 형식
@@ -161,10 +167,12 @@ class Version(models.Model):
     goal = models.CharField('목표', max_length=200, blank=True)
     symptoms = models.ManyToManyField(SymptomTag, through='VersionSymptom', related_name='versions',
                                       verbose_name='실패 증상')
-    symptom_text = models.TextField('증상 설명')
+    outcome = models.CharField('결과', max_length=7, choices=Outcome.choices, default=Outcome.FAIL)
+    # 실패·아쉬움이면 무엇이 문제였는지, 만족이면 잘 된 비결(안 써도 됨)
+    symptom_text = models.TextField('결과 메모', blank=True)
     # AI 되묻기 답변이 붙는 곳. 직접 고칠 수도 있다
     additional_info = models.TextField('추가 정보', blank=True)
-    # 사용자 자기평가 별점. 5점 버전이 있으면 페이지에 극복 배지
+    # 사용자 자기평가 별점. 결과 '만족' 또는 5점 버전이 있으면 성공한 페이지 (bakings/outcome.py)
     rating = models.PositiveSmallIntegerField(
         '별점', null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(5)],
     )

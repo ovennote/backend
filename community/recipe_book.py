@@ -2,21 +2,21 @@
 
 Figma v2 · book 카드: "기록 4개 · 최근 ver.4" / "건조 30분 → 60분" / "매끈한 꼬끄를 완성했어요."
 """
+from bakings.outcome import is_success
 from dashboard.aggregates import ingredient_changes
 
-OVERCOME_RATING = 5
 DEFAULT_REST_LABEL = '휴지'
 
 
 def pick_highlight(versions):
     """(대표 버전, 바로 앞 버전). versions는 version_no 오름차순, 보는 사람에게 보이는 것만.
 
-    대표 버전 = 별 5개를 받은 가장 최근 버전, 없으면 가장 최근 버전. 버전이 없으면 (None, None).
+    대표 버전 = 가장 최근의 성공한 기록(결과 만족 또는 별 5개), 없으면 가장 최근 버전. 버전이 없으면 (None, None).
     """
     if not versions:
         return None, None
     index = next(
-        (i for i in range(len(versions) - 1, -1, -1) if versions[i].rating == OVERCOME_RATING),
+        (i for i in range(len(versions) - 1, -1, -1) if is_success(versions[i])),
         len(versions) - 1,
     )
     return versions[index], (versions[index - 1] if index > 0 else None)

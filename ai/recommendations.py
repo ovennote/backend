@@ -15,9 +15,8 @@
 """
 import logging
 
-from django.db.models import Exists, OuterRef
-
 from bakings.models import Version
+from bakings.outcome import succeeded_exists, success_q
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +27,8 @@ TEXT_WEIGHT = 0.3
 
 
 def _overcome_page_q():
-    """페이지에 별 5개 공개 버전이 있다(극복 완료 배지, API 명세 13장)."""
-    return Exists(Version.objects.filter(page=OuterRef('page'), is_public=True, rating=5))
+    """페이지에 공개 성공 기록(결과 만족 또는 별 5개)이 있다(극복 배지, API 명세 13장)."""
+    return succeeded_exists('page', public_only=True)
 
 
 def _bigrams(text: str) -> set[str]:
@@ -125,10 +124,10 @@ def hydrate_recommendations(snapshot) -> list[dict]:
         .select_related('page__menu', 'page__user')
         .prefetch_related('symptoms')
     }
-    # 극복한 버전 = 그 페이지의 공개 별 5개 버전 중 가장 먼저 쓴 것
+    # 극복한 버전 = 그 페이지의 공개 성공 기록 중 가장 먼저 쓴 것
     solved = {}
     for page_id, version_id in (
-        Version.objects.filter(page_id__in={v.page_id for v in versions.values()}, is_public=True, rating=5)
+        Version.objects.filter(success_q(), page_id__in={v.page_id for v in versions.values()}, is_public=True)
         .order_by('version_no', 'id')
         .values_list('page_id', 'id')
     ):

@@ -26,6 +26,11 @@ SYMPTOM_REQUIRED = {
     'code': 'SYMPTOM_REQUIRED',
     'message': '분석하려면 실패 증상 태그와 증상 설명을 먼저 적어 주세요.',
 }
+# '만족스러워요' 기록은 고칠 점을 찾는 분석이 필요 없다 (OVENOTE-179)
+OUTCOME_SUCCESS = {
+    'code': 'OUTCOME_SUCCESS',
+    'message': "결과가 '만족스러워요'인 기록은 AI 분석을 하지 않아요.",
+}
 ANALYSIS_ALREADY_EXISTS = {
     'code': 'ANALYSIS_ALREADY_EXISTS',
     'message': '이 기록은 이미 분석했어요. 글을 고치면 다시 분석할 수 있어요.',
@@ -58,7 +63,11 @@ def _own_version(request, version_id):
         return None, Response(VERSION_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
     if version.page.user_id != request.user.id:
         return None, Response(NOT_VERSION_OWNER, status=status.HTTP_403_FORBIDDEN)
-    if not version.symptoms.all() or not version.symptom_text.strip():
+    if version.outcome == Version.Outcome.SUCCESS:
+        return None, Response(OUTCOME_SUCCESS, status=status.HTTP_400_BAD_REQUEST)
+    # 실패는 증상 태그 + 메모, 아쉬움은 메모만 있으면 분석한다
+    needs_tags = version.outcome == Version.Outcome.FAIL
+    if (needs_tags and not version.symptoms.all()) or not version.symptom_text.strip():
         return None, Response(SYMPTOM_REQUIRED, status=status.HTTP_400_BAD_REQUEST)
     return version, None
 
