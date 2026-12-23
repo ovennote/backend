@@ -345,10 +345,13 @@ class RecommendedRecipesApiTests(APITestCase):
     def test_query_count_does_not_grow_with_recipes(self):
         self.fail_macaron()
         self.client.force_authenticate(self.me)
-        with self.assertNumQueries(7) as ctx:
+        # 추천 6 + 취향 설문 1(ai 추천이 읽음) + 카드에 담을 레시피 1
+        with self.assertNumQueries(8) as ctx:
             self.client.get(self.url(size=8))
         for i in range(10):
             Recipe.objects.create(title=f'추가 {i}', menu=self.cookie, difficulty='easy', techniques=[],
                                   source_type=Recipe.SourceType.YOUTUBE, source_name='채널')
+        # 실제 요청처럼 회원을 새로 읽는다 (앞 요청에서 읽은 취향 설문이 남아 있으면 쿼리가 하나 줄어 보임)
+        self.client.force_authenticate(type(self.me).objects.get(pk=self.me.pk))
         with self.assertNumQueries(len(ctx.captured_queries)):
             self.client.get(self.url(size=8))
