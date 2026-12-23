@@ -28,7 +28,7 @@ from bakings.menu_images import photo_or_menu_image
 from bakings.outcome import is_first_try, is_success, succeeded_exists, success_q
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND, VERSION_NOT_FOUND
-from config.pagination import ListPagination
+from config.pagination import BrowsePagination, ListPagination
 
 from .models import Bookmark, Comment, Like
 from .recipe_book import pick_highlight, version_changes
@@ -365,7 +365,7 @@ class FeedView(APIView):
             OpenApiParameter('symptomIds', str, required=False, description='증상 태그 id 쉼표 구분. 하나라도 있으면 포함'),
             OpenApiParameter('q', str, required=False, description='페이지 제목·메뉴·증상 태그·증상 설명 검색 (50자)'),
             OpenApiParameter('page', int, required=False),
-            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 90 (탐색 화면은 30·60·90)'),
         ],
         responses={200: FeedSerializer, 400: None, 401: ErrorSerializer},
         tags=['feed'],
@@ -382,7 +382,7 @@ class FeedView(APIView):
             menu_id=data.get('menuId'),
             symptom_ids=data.get('symptomIds'), q=data.get('q', ''), sort=data['sort'],
         )
-        paginator = ListPagination()
+        paginator = BrowsePagination()
         versions = paginator.paginate_queryset(source, request, view=self)
         siblings = _public_siblings(versions)
         items = [_feed_item(v, siblings[v.page_id], request) for v in versions]

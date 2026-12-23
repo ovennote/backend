@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from accounts.serializers import ErrorSerializer
 from ai.services.recipe_recommend import recommend_recipes
 from accounts.views import PublicAPIView
-from config.pagination import ListPagination
+from config.pagination import BrowsePagination, ListPagination
 
 from .models import Recipe
 from .serializers import (
@@ -45,7 +45,7 @@ class RecipeListView(PublicAPIView):
             OpenApiParameter('menuId', int, required=False, description='이 메뉴의 레시피만'),
             OpenApiParameter('q', str, required=False, description='레시피 제목·메뉴 이름·출처(채널명) 검색 (50자)'),
             OpenApiParameter('page', int, required=False),
-            OpenApiParameter('size', int, required=False, description='기본 20, 최대 50'),
+            OpenApiParameter('size', int, required=False, description='기본 20, 최대 90 (탐색 화면은 30·60·90)'),
         ],
         responses={200: RecipeSummarySerializer(many=True), 400: None},
         tags=['recipes'],
@@ -54,7 +54,7 @@ class RecipeListView(PublicAPIView):
         query = RecipeQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         data = query.validated_data
-        paginator = ListPagination()
+        paginator = BrowsePagination()
         recipes = paginator.paginate_queryset(
             recipe_queryset(data.get('menuId'), data.get('q', '')), request, view=self,
         )
