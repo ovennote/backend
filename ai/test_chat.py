@@ -14,7 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import OvenProfile
+from accounts.models import BakingProfile, OvenProfile
 from bakings.models import BakingPage, Menu, SymptomTag, Version, VersionSymptom
 
 from .chat import build_messages, day_start
@@ -329,6 +329,40 @@ class ContextTests(ChatTestBase):
         self.assertIn('오븐 메모 없음', context)
         self.assertNotIn('[지금 보고 있는 기록]', context)
         self.assertNotIn('[지금 굽는 중]', context)
+
+    def survey_messages(self, **answers):
+        BakingProfile.objects.update_or_create(user=self.user, defaults={'experience': '', 'interests': [], **answers})
+        session = ChatSession.objects.create(user=User.objects.get(pk=self.user.pk), version=self.version)
+        return build_messages(session, '뭐 구워 볼까?')
+
+    def test_skipped_survey_changes_nothing(self):
+        session = ChatSession.objects.create(user=self.user, version=self.version)
+        before = build_messages(session, '뭐 구워 볼까?')
+        self.assertEqual(self.survey_messages(), before)
+        self.assertNotIn('[베이커 정보]', before[1]['content'])
+
+    def test_baker_info_after_oven_memo(self):
+        messages = self.survey_messages(experience='first', interests=['쿠키·구움과자', '식사빵'])
+        context = messages[1]['content']
+        self.assertIn('오븐 메모 없음\n\n[베이커 정보]\n베이킹 경험: 처음이에요\n관심 베이킹: 쿠키·구움과자, 식사빵\n\n', context)
+        # 규칙은 질문 바로 앞에 따로 넣는다
+        self.assertEqual([m['role'] for m in messages], ['system', 'system', 'system', 'user'])
+        self.assertIn('쉬운 말로 풀어', messages[2]['content'])
+        self.assertIn('열린 질문에서만', messages[2]['content'])
+        self.assertNotIn(self.user.email, context)
+        self.assertNotIn(self.user.nickname, context)
+
+    def test_tone_follows_experience_and_unanswered_part_is_left_out(self):
+        for experience, easy in [('first', True), ('some', True), ('regular', False), ('confident', False)]:
+            with self.subTest(experience):
+                messages = self.survey_messages(experience=experience)
+                rules = messages[2]['content']
+                self.assertEqual('쉬운 말로 풀어' in rules, easy)
+                self.assertEqual('3문장 이내' in rules, not easy)
+                self.assertNotIn('관심 베이킹', messages[1]['content'] + rules)
+        messages = self.survey_messages(interests=['식사빵'])
+        self.assertIn('[베이커 정보]\n관심 베이킹: 식사빵', messages[1]['content'])
+        self.assertNotIn('베이킹이 익숙', messages[2]['content'])
 
     def test_glossary_and_saved_analysis(self):
         """용어집은 항상, 저장된 AI 분석(원인·개선·참고자료 핵심 한 줄)은 그 버전을 보고 있을 때 넣는다."""
