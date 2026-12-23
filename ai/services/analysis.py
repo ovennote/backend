@@ -6,6 +6,8 @@ DB 저장(AIAnalysis)과 API는 [BE] 이슈(OVENOTE-86, 90)에서 한다.
 """
 import re
 
+from bakings.models import OTHER_SYMPTOM
+
 
 def _ingredient_line(item) -> str:
     """재료 1개를 '박력분 100g' 같은 글로. {name, amount, unit} 또는 문자열 둘 다 받는다."""
@@ -57,8 +59,11 @@ def build_version_info(version) -> str:
     goal = version.goal or version.page.goal
     if goal:
         lines.append(f"목표: {goal}")
-    tags = [t.name for t in version.symptoms.all()]
-    lines.append("실패 증상 태그: " + (", ".join(tags) or "없음"))
+    # '기타'는 증상 이름이 아니라 "목록에 없음"이라는 뜻 → 이름 대신 증상 설명을 보라고 적는다 (OVENOTE-177)
+    tags = [t.name for t in version.symptoms.all() if not t.is_other]
+    other = any(t.is_other for t in version.symptoms.all())
+    lines.append("실패 증상 태그: " + (", ".join(tags) or "없음")
+                 + (" (+ 목록에 없는 증상: 증상 설명 참고)" if other else ""))
     lines.append(f"증상 설명: {version.symptom_text}")
     if getattr(version, "rating", None):
         lines.append(f"별점(사용자 자기평가): {version.rating}/5" + (" ← 거의 성공" if version.rating >= NEAR_SUCCESS_RATING else ""))
@@ -222,7 +227,8 @@ def ingredient_candidate(version) -> tuple[str, list[str]]:
 def menu_symptoms(version) -> list[tuple[str, str]]:
     """이 메뉴의 실패 증상 태그 (이름, 설명) 전부. AI가 사진에서 본 증상을 이 이름으로 고르게 한다 (v9.2).
     v9.3: 설명(생김새)도 같이 준다. 이름만 주니 시험에서 윗면이 갈라진 사진을 보고 '피에 없음', '속 빔'을 골랐다."""
-    return list(version.page.menu.symptoms.values_list("name", "description"))
+    # '기타'는 생김새가 없는 "목록에 없음" 표시라 사진에서 고를 증상이 아니다 (OVENOTE-177)
+    return list(version.page.menu.symptoms.exclude(name=OTHER_SYMPTOM).values_list("name", "description"))
 
 
 def menu_symptom_names(version) -> list[str]:

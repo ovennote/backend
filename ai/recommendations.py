@@ -67,7 +67,8 @@ def _meaning_similarities(version, tag_ids) -> dict[int, float] | None:
 
 def find_recommendations(version) -> list[dict]:
     """[{versionId, similarity}] 최대 3개. 증상 태그가 없으면 빈 목록."""
-    tag_ids = {t.id for t in version.symptoms.all()}
+    # '기타'끼리 겹친다고 같은 실패는 아니다 → 겹침 계산에서 뺀다. '기타'만 골랐으면 추천 없음 (OVENOTE-177)
+    tag_ids = {t.id for t in version.symptoms.all() if not t.is_other}
     if not tag_ids:
         return []
 
@@ -84,7 +85,7 @@ def find_recommendations(version) -> list[dict]:
 
     best_per_page = {}
     for candidate in candidates:
-        tags = {t.id for t in candidate.symptoms.all()}
+        tags = {t.id for t in candidate.symptoms.all() if not t.is_other}
         if meaning is not None:
             text_sim = meaning.get(candidate.id, 0.0)  # 검색 결과(비슷한 상위 글)에 없으면 비슷하지 않은 글
         else:

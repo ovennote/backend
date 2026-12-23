@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Value, When
 
 
 class Menu(models.Model):
@@ -32,8 +32,21 @@ class Menu(models.Model):
         return self.name
 
 
+OTHER_SYMPTOM = '기타'
+
+
+class SymptomTagQuerySet(models.QuerySet):
+    def in_display_order(self):
+        """메뉴 순 → 시드 순, '기타'는 메뉴마다 맨 끝 (나중에 증상을 더해도 '기타'가 끝에 오게)."""
+        last = Case(When(name=OTHER_SYMPTOM, then=Value(1)), default=Value(0), output_field=IntegerField())
+        return self.order_by('menu_id', last, 'id')
+
+
 class SymptomTag(models.Model):
-    """메뉴별 실패 증상 태그 (피에 없음, 속 빔…). 팀 시드 86개 — ERD 수정안 5. SymptomTag"""
+    """메뉴별 실패 증상 태그 (피에 없음, 속 빔…). 팀 시드 86개 — ERD 수정안 5. SymptomTag
+    OVENOTE-177: 메뉴마다 6개 이상 + 맨 끝에 '기타'(목록에 없는 증상, 결과 메모로 설명)."""
+
+    objects = SymptomTagQuerySet.as_manager()
 
     menu = models.ForeignKey(Menu, on_delete=models.CASCADE, related_name='symptoms', verbose_name='메뉴')
     name = models.CharField('이름', max_length=30)
@@ -41,6 +54,10 @@ class SymptomTag(models.Model):
     # 문자열 배열. AI 분석 RAG의 증상 시드와 같은 내용
     causes = models.JSONField('원인', default=list, blank=True)
     fixes = models.JSONField('개선법', default=list, blank=True)
+
+    @property
+    def is_other(self):
+        return self.name == OTHER_SYMPTOM
 
     class Meta:
         ordering = ['menu_id', 'id']
