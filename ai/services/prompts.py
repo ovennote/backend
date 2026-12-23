@@ -195,7 +195,7 @@ CHAT_SUMMARY_SYSTEM = """
 """.strip()
 
 
-CHAT_DRAFT_PROMPT_VERSION = "chat-draft-v1"
+CHAT_DRAFT_PROMPT_VERSION = "chat-draft-v2"  # v2: 설탕류처럼 합친 양은 합친 이름 그대로 쓰기
 
 # 챗봇 대화 → 다음 기록 값 제안 지시서 (OVENOTE-164). 사용자가 눌러야 입력칸에 들어가는 '제안'이다
 CHAT_DRAFT_SYSTEM = """
@@ -214,6 +214,7 @@ CHAT_DRAFT_SYSTEM = """
 5. 시간은 모두 분으로 바꿔 써. 예: 1시간 → 60
 6. 휴지 종류는 "휴지", "발효", "건조" 중 하나만 써.
 7. 재료 이름은 [지금 기록]에 있는 이름을 그대로 써. 양은 숫자만, 단위는 unit에 따로 써.
+   단, 대화의 양이 여러 설탕을 합친 양이면(예: "설탕류") 한 재료 이름으로 바꾸지 말고 name을 "설탕류"로 써.
 8. reason에는 왜 바꾸는지 대화 내용으로 40자 안에 존댓말(~요)로 써.
 9. 바꿀 값이 없으면 빈 칸으로 답해: {"bake": {}, "ingredients": []}
 

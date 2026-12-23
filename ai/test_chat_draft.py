@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from bakings.models import BakingPage, Menu, Version
 
-from .chat_draft import DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, build_draft_input, parse_draft
+from .chat_draft import DRAFT_MAX_SUGGESTIONS, DRAFT_REASON_MAX, build_draft_input, parse_draft, split_sugar_total
 from .models import ChatMessage, ChatSession
 from .services.llm import LLMError
 
@@ -75,6 +75,51 @@ class DraftHelperTests(SimpleTestCase):
                          [('버터', 100, 95, 'g'), ('바닐라', None, 2, 'ml')])
         self.assertEqual(got[1]['beforeUnit'], '')
 
+    def sugar(self, dialogue, *items, ingredients=None):
+        """초코칩쿠키 기본 레시피(황설탕 80g + 설탕 30g)에서 제안된 재료 {이름: 양}"""
+        ingredients = ingredients or [{'name': n, 'amount': a, 'unit': 'g'}
+                                      for n, a in [('버터', 100), ('황설탕', 80), ('설탕', 30)]]
+        data = {'ingredients': [{'name': n, 'amount': a, 'unit': 'g', 'reason': '덜 묽어져요'} for n, a in items]}
+        return parse_draft(data, version(ingredients=ingredients), dialogue)
+
+    def amounts(self, *args, **kwargs):
+        return {s['field']: s['after'] for s in self.sugar(*args, **kwargs)}
+
+    def test_sugar_total_is_split_by_ratio(self):
+        split = {'황설탕': 68, '설탕': 26}
+        for dialogue, name in [
+            ('설탕류를 110g에서 94g으로 줄여 보세요.', '설탕'),     # 실제로 생긴 버그: 설탕만 94g이 됐다
+            ('설탕류를 94g으로 줄여 보세요.', '설탕'),
+            ('설탕을 110g → 94g으로 줄여 보세요.', '설탕'),
+            ('설탕류(황설탕+설탕)를 110g에서 94g으로 줄여요.', '황설탕'),
+            ('설탕류 110g(황설탕 80g + 설탕 30g)을 94g으로 줄여요.', '설탕'),
+            ('황설탕과 설탕을 합쳐 94g으로 줄여요.', '설탕'),
+            ('', '설탕류'),
+        ]:
+            with self.subTest(dialogue=dialogue, name=name):
+                self.assertEqual(self.amounts(dialogue, (name, 94)), split)
+        got = self.sugar('설탕류를 110g에서 94g으로', ('설탕', 94), ('버터', 90))
+        self.assertEqual([(s['field'], s['before'], s['after']) for s in got],
+                         [('버터', 100, 90), ('황설탕', 80, 68), ('설탕', 30, 26)])
+        self.assertEqual(got[1]['reason'], '설탕 합계 110g → 94g. 덜 묽어져요')
+
+    def test_single_sugar_is_not_split(self):
+        self.assertEqual(self.amounts('설탕을 30g에서 20g으로 줄여요.', ('설탕', 20)), {'설탕': 20})
+        self.assertEqual(self.amounts('설탕류 중 황설탕을 60g으로 줄여요.', ('황설탕', 60)), {'황설탕': 60})
+        # 처음엔 합계로 말했어도 마지막에 정한 말이 먼저
+        self.assertEqual(self.amounts('설탕류를 20g으로.\n황설탕은 두고 설탕만 20g으로 해요.', ('설탕', 20)), {'설탕': 20})
+        # 종류별로 정한 값이 있으면 합계는 쓰지 않는다
+        self.assertEqual(self.amounts('', ('설탕류', 94), ('황설탕', 64)), {'황설탕': 64})
+
+    def test_sugar_total_edges(self):
+        one = [{'name': '설탕', 'amount': 80, 'unit': 'g'}]
+        self.assertEqual(self.amounts('', ('설탕류', 70), ingredients=one), {'설탕': 70})
+        self.assertEqual(self.amounts('', ('설탕류', 70), ingredients=[{'name': '버터', 'amount': 1, 'unit': 'g'}]), {})
+        self.assertEqual(self.amounts('', ('설탕류', 110)), {})  # 지금과 같은 합계
+        for total in range(1, 200):
+            self.assertEqual(sum(split_sugar_total(total, {'황설탕': 80, '설탕': 30, '슈가파우더': 7}).values()), total)
+        self.assertEqual(split_sugar_total(9.5, {'황설탕': 8, '설탕': 3}), {'황설탕': 6.9, '설탕': 2.6})
+
     def test_parse_limits_and_shape(self):
         many = {'ingredients': [{'name': f'재료{i}', 'amount': i, 'reason': '가' * 200} for i in range(20)]}
         got = parse_draft(many, None)
@@ -114,6 +159,14 @@ class ChatDraftApiTests(TestCase):
         with mock.patch(CHAT_JSON, **patch) as chat:
             res = self.client.post(url((session or self.session).pk), body or {}, format='json')
         return res, chat
+
+    def test_sugar_total_in_dialogue_is_split(self):
+        self.latest.ingredients = [{'name': '황설탕', 'amount': 80, 'unit': 'g'}, {'name': '설탕', 'amount': 30, 'unit': 'g'}]
+        self.latest.save()
+        self.say('반죽이 너무 묽어요', '설탕류를 110g에서 94g으로 줄여 보세요.')
+        res, _ = self.post({'pageId': self.page.pk}, answer={'ingredients': [{'name': '설탕', 'amount': 94, 'unit': 'g'}]})
+        self.assertEqual([(s['field'], s['before'], s['after']) for s in res.json()['suggestions']],
+                         [('황설탕', 80, 68), ('설탕', 30, 26)])
 
     def test_suggests_against_latest_version_of_page(self):
         res, chat = self.post({'pageId': self.page.pk})
