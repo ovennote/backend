@@ -1,4 +1,5 @@
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -98,6 +99,22 @@ class PageWriteSerializer(serializers.ModelSerializer):
     def validate_goal(self, value):
         return value.strip()
 
+    def update(self, instance, validated_data):
+        # 커버 URL을 새로 정하면(빈 값 = 커버 지우기 포함) 올려 둔 커버 사진은 내린다. 커버는 한 가지만 남긴다
+        with transaction.atomic():  # 파일은 저장이 커밋된 뒤에만 지운다
+            if 'cover_image_url' in validated_data and instance.cover_image:
+                remove_cover_file(instance)
+            return super().update(instance, validated_data)
+
+
+def remove_cover_file(page):
+    """올린 커버 사진을 비우고, DB 저장이 끝난 뒤 파일도 지운다 (저장은 부르는 쪽에서)."""
+    name = page.cover_image.name
+    storage = page.cover_image.storage
+    page.cover_image = ''
+    if name:
+        transaction.on_commit(lambda: storage.delete(name))
+
 
 def _photo_url(photo, request):
     url = photo.image.url
@@ -129,6 +146,8 @@ class PageSummarySerializer(serializers.ModelSerializer):
     pageId = serializers.IntegerField(source='id')
     menu = MenuBriefSerializer()
     coverImageUrl = serializers.SerializerMethodField()
+    hasCover = serializers.SerializerMethodField(
+        help_text='직접 정한 커버(올린 사진 또는 커버 URL)가 있으면 true. false면 coverImageUrl은 최근 사진·메뉴 기본 이미지')
     versionCount = serializers.SerializerMethodField()
     overcomeBadge = serializers.SerializerMethodField(
         help_text='성공한 기록(결과 만족 또는 별 5개)이 있는 페이지. 극복과 한 번에 성공 모두 true')
@@ -139,14 +158,17 @@ class PageSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BakingPage
-        fields = ['pageId', 'title', 'menu', 'coverImageUrl', 'goal', 'status',
+        fields = ['pageId', 'title', 'menu', 'coverImageUrl', 'hasCover', 'goal', 'status',
                   'versionCount', 'overcomeBadge', 'firstTryBadge', 'createdAt', 'updatedAt']
 
     # 목록은 뷰에서 annotate한 값(version_count·overcome·first_try)을 쓰고, 없으면 보이는 버전으로 계산한다
     def get_coverImageUrl(self, obj) -> str:
-        # 직접 정한 커버 → 가장 최근 버전의 첫 사진 → 메뉴 기본 이미지
+        # 직접 정한 커버(올린 사진 → 커버 URL) → 가장 최근 버전의 첫 사진 → 메뉴 기본 이미지
         request = self.context.get('request')
-        return photo_or_menu_image(obj.cover_image_url or self._latest_photo_url(obj), obj.menu, request) or ''
+        return photo_or_menu_image(obj.cover_url(request) or self._latest_photo_url(obj), obj.menu, request) or ''
+
+    def get_hasCover(self, obj) -> bool:
+        return bool(obj.cover_image or obj.cover_image_url)
 
     def _latest_photo_url(self, obj) -> str | None:
         request = self.context.get('request')
@@ -269,7 +291,7 @@ class PageDetailSerializer(PageSummarySerializer):
     bookmarkCount = serializers.SerializerMethodField()
 
     class Meta(PageSummarySerializer.Meta):
-        fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'goal', 'status',
+        fields = ['pageId', 'title', 'menu', 'author', 'coverImageUrl', 'hasCover', 'goal', 'status',
                   'baseRecipe', 'forkedFrom', 'overcomeBadge', 'firstTryBadge', 'versions', 'ingredientChanges', 'comparison',
                   'isBookmarked', 'bookmarkCount', 'createdAt', 'updatedAt']
 
@@ -674,6 +696,25 @@ class ImageUploadSerializer(serializers.Serializer):
                 raise serializers.ValidationError('JPG, PNG 사진만 올릴 수 있어요.')
         # 위치(GPS) 등 EXIF를 지우고 임의 이름으로 다시 저장 (OVENOTE-38, config/uploads.py)
         return [clean_image(file, file.image.format, VERSION_IMAGE_FORMATS[file.image.format]) for file in files]
+
+
+class PageCoverSerializer(serializers.Serializer):
+    """POST /pages/{id}/cover/ (multipart `image` 1장). 버전 사진과 같은 규칙: JPG·PNG, 10MB 이하"""
+
+    image = serializers.ImageField()
+
+    def validate_image(self, file):
+        if file.size > VERSION_IMAGE_MAX_BYTES:
+            raise serializers.ValidationError('사진은 10MB 이하로 올려 주세요.')
+        fmt = getattr(getattr(file, 'image', None), 'format', None)
+        if fmt not in VERSION_IMAGE_FORMATS:
+            raise serializers.ValidationError('JPG, PNG 사진만 올릴 수 있어요.')
+        # 위치(GPS) 등 EXIF를 지우고 임의 이름으로 다시 저장 (OVENOTE-38, config/uploads.py)
+        return clean_image(file, fmt, VERSION_IMAGE_FORMATS[fmt])
+
+
+class PageCoverResponseSerializer(serializers.Serializer):
+    coverImageUrl = serializers.CharField()
 
 
 class WeatherQuerySerializer(serializers.Serializer):

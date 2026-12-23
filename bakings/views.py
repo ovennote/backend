@@ -25,9 +25,12 @@ from .serializers import (
     CompareSerializer,
     ImageUploadSerializer,
     MenuSerializer,
+    PageCoverResponseSerializer,
+    PageCoverSerializer,
     PageDetailSerializer,
     PageSummarySerializer,
     PageWriteSerializer,
+    remove_cover_file,
     SymptomSerializer,
     SymptomWithMenuSerializer,
     VersionDetailSerializer,
@@ -153,6 +156,56 @@ class PageDetailView(APIView):
         if page.user_id != request.user.id:
             return Response(NOT_PAGE_OWNER, status=status.HTTP_403_FORBIDDEN)
         page.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PageCoverView(APIView):
+    """POST·DELETE /api/v1/pages/{pageId}/cover/ — 페이지 커버 사진 올리기(교체)·지우기 (OVENOTE-16)
+
+    올린 사진이 커버 URL보다 먼저 쓰인다. 지우면 다시 '최근 버전 첫 사진 → 메뉴 기본 이미지'로 돌아간다.
+    """
+
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get_throttles(self):
+        # 업로드만 횟수 제한. 지우기는 막을 이유가 없다
+        return [UploadThrottle()] if self.request.method == 'POST' else []
+
+    def _own_page(self, request, page_id):
+        page = BakingPage.objects.visible_to(request.user).filter(pk=page_id).first()
+        if page is None:
+            return None, Response(PAGE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+        if page.user_id != request.user.id:
+            return None, Response(NOT_PAGE_OWNER, status=status.HTTP_403_FORBIDDEN)
+        return page, None
+
+    @extend_schema(
+        request={'multipart/form-data': PageCoverSerializer},
+        responses={200: PageCoverResponseSerializer, 400: None, 403: ErrorSerializer, 404: ErrorSerializer},
+        tags=['pages'],
+    )
+    def post(self, request, page_id):
+        page, error = self._own_page(request, page_id)
+        if error:
+            return error
+        serializer = PageCoverSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            remove_cover_file(page)  # 예전 사진 파일은 커밋 뒤에 지운다(교체할 때마다 쌓이지 않게)
+            page.cover_image = serializer.validated_data['image']
+            page.cover_image_url = ''  # 커버는 한 가지만: 올린 사진을 쓰면 예전 URL은 비운다
+            page.save(update_fields=['cover_image', 'cover_image_url', 'updated_at'])
+        return Response({'coverImageUrl': page.cover_url(request)})
+
+    @extend_schema(responses={204: None, 403: ErrorSerializer, 404: ErrorSerializer}, tags=['pages'])
+    def delete(self, request, page_id):
+        page, error = self._own_page(request, page_id)
+        if error:
+            return error
+        with transaction.atomic():
+            remove_cover_file(page)
+            page.cover_image_url = ''
+            page.save(update_fields=['cover_image', 'cover_image_url', 'updated_at'])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
