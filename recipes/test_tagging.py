@@ -18,7 +18,7 @@ class TagRecipeRuleTests(TestCase):
 
     def recipe(self, menu=None, steps=(), title='레시피', ingredients=()):
         return Recipe.objects.create(menu=menu, title=title, steps=list(steps), ingredients=list(ingredients),
-                                     source_type=Recipe.SourceType.SEED, source_name='팀 직접 입력')
+                                     source_type=Recipe.SourceType.SEED, source_name='OVENOTE 제공')
 
     def test_menu_sets_base_difficulty_and_techniques(self):
         steps = ['흰자에 설탕을 나눠 넣어 머랭을 만든다', '가루를 넣고 마카로나주한다', '굽는다']
@@ -55,7 +55,7 @@ class TagRecipesCommandTests(TestCase):
     def setUp(self):
         menu = Menu.objects.create(name='마카롱', category='제과')
         self.recipe = Recipe.objects.create(menu=menu, title='마카롱', steps=['머랭을 만든다'],
-                                            source_type=Recipe.SourceType.SEED, source_name='팀 직접 입력')
+                                            source_type=Recipe.SourceType.SEED, source_name='OVENOTE 제공')
 
     def run_command(self, *args):
         out = StringIO()

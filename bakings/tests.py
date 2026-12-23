@@ -952,7 +952,7 @@ class PageBaseRecipeTests(TestCase):
             source_url='https://www.themealdb.com/meal/1',
         )
         self.bread = Recipe.objects.create(menu=self.other_menu, title='기본 식빵', source_type='seed',
-                                           source_name='팀 직접 입력')
+                                           source_name='OVENOTE 제공')
 
     def create(self, **body):
         return self.client.post(reverse('bakings:page-create'),
