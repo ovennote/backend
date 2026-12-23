@@ -92,7 +92,6 @@ class LoadRecipesReviewTests(TestCase):
         call_command('load_recipes', stdout=StringIO())
         self.assertTrue(Recipe.objects.get(source_type=Recipe.SourceType.SEED, title='기본 마카롱').verified)
         self.assertEqual(Recipe.objects.filter(source_type=Recipe.SourceType.NCS, verified=True).count(), 13)
-        unverified = Recipe.objects.filter(verified=False)
-        self.assertTrue(unverified.exists())  # 과정 없는 YouTube 레시피 등은 남는다
-        problems = check_recipes(Recipe.objects.all())
-        self.assertTrue(all(problems[r.id] for r in unverified))
+        # 자동 검수에 걸린 34개는 데이터 파일에서 뺐다 → 화면에 '검수 전' 레시피가 없다
+        self.assertFalse(Recipe.objects.filter(verified=False).exists())
+        self.assertFalse(any(check_recipes(Recipe.objects.all()).values()))

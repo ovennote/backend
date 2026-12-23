@@ -374,54 +374,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=0vHbtNW0Ey0",
   "imageUrl": "https://i.ytimg.com/vi/0vHbtNW0Ey0/hqdefault.jpg",
   "videoTitle": "빠작 쫀덕한 식감! 기본 휘낭시에 만들기 (에어프라이어, 종이컵 계량)",
-  "title": "휘낭시에",
-  "servings": "9~12개 분량",
-  "ingredients": [
-   {
-    "name": "무염버터",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "흰자",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 80,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]꿀/물엿",
-    "amount": 10,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "아몬드가루",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 40,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 190,
-   "bakeMinutes": 15,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "snH4ZL29DMo",
@@ -432,54 +385,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=snH4ZL29DMo",
   "imageUrl": "https://i.ytimg.com/vi/snH4ZL29DMo/hqdefault.jpg",
   "videoTitle": "[쉽게 배우는] 틀만 있으면 너무 쉬워요! 기본 마들렌 만들기 (종이컵 계량)",
-  "title": "마들렌",
-  "servings": "6~7개",
-  "ingredients": [
-   {
-    "name": "계란",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라익스트랙",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 2,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 12,
-   "restMinutes": 1440,
-   "restType": "휴지"
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "tSi6p37_aus",
@@ -657,69 +563,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=e4xz9pNuX6w",
   "imageUrl": "https://i.ytimg.com/vi/e4xz9pNuX6w/hqdefault.jpg",
   "videoTitle": "진한~🍫 초코칩 쿠키 만드는법! (초간단, 촉촉! 쫀득! 뉴욕 르뱅쿠키,The Best Chocolate Chip Cookies , Levain Style)",
-  "title": "초코칩쿠키",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 155,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "실온 무염버터",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "흰설탕",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "황설탕",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹 파우더",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹 소다",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]다크 커버춰 초콜릿",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]호두",
-    "amount": 80,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 200,
-   "bakeMinutes": null,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "uC0I0H8rfmw",
@@ -977,59 +821,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=tXRFt2X_N7E",
   "imageUrl": "https://i.ytimg.com/vi/tXRFt2X_N7E/hqdefault.jpg",
   "videoTitle": "실패없이 완벽한 모양의 쫀득한 브라우니 쿠키 만들기 (종이컵 계량, 에어프라이어)",
-  "title": "브라우니",
-  "servings": "6개",
-  "ingredients": [
-   {
-    "name": "계란",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "다크 초콜릿(커버춰)",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "무염 버터",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "코코아파우더",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹소다",
-    "amount": 1,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 11,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "iBPlf_xCIc8",
@@ -1040,74 +832,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=iBPlf_xCIc8",
   "imageUrl": "https://i.ytimg.com/vi/iBPlf_xCIc8/hqdefault.jpg",
   "videoTitle": "[초간단] 완벽한 스콘 레시피 (실패 0% 빵집보다 맛있음, 쉬운 레시피, 크림치즈스콘, Perfect Scone Recipe)",
-  "title": "스콘",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 200,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 80,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]크림치즈",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]크림치즈",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]크림치즈",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]크림치즈",
-    "amount": 25,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 170,
-   "bakeMinutes": 20,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "0TNaJeCwqZE",
@@ -2071,74 +1796,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=Lp8pxRR5ovw",
   "imageUrl": "https://i.ytimg.com/vi/Lp8pxRR5ovw/hqdefault.jpg",
   "videoTitle": "[ENG] 리츠 칼튼 호텔 레시피, 레몬 덕후에게 완벽! 냄새까지 맛있는, 레몬 파운드 케이크! Ritz Carlton Lemon Pound Cake | 하다앳홈",
-  "title": "레몬 파운드 케이크",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 170,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 170,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 3,
-    "unit": "개"
-   },
-   {
-    "name": "우유",
-    "amount": 120,
-    "unit": "ml"
-   },
-   {
-    "name": "레몬",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "슈가파우더",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "레몬 즙",
-    "amount": 30,
-    "unit": "ml"
-   },
-   {
-    "name": "레몬 제스트",
-    "amount": 1,
-    "unit": "개"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 170,
-   "bakeMinutes": 45,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false,
-  "extractedBy": "gms"
+  "skipped": true
  },
  {
   "videoId": "ltW2YtA3zLo",
@@ -2231,74 +1889,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=_fMY-twa4Zw",
   "imageUrl": "https://i.ytimg.com/vi/_fMY-twa4Zw/hqdefault.jpg",
   "videoTitle": "[쉽게 배우는] 실패없이 맛있는 에그타르트 만들기 (종이컵계량, 에어프라이어)",
-  "extractedBy": "manual",
-  "title": "에그타르트",
-  "servings": "6개",
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 10,
-    "unit": "g"
-   },
-   {
-    "name": "찬물",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]노른자",
-    "amount": 3.5,
-    "unit": "개"
-   },
-   {
-    "name": "[필링]생크림",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]우유",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]설탕",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]소금",
-    "amount": null,
-    "unit": "약간"
-   },
-   {
-    "name": "[필링]바닐라익스트랙",
-    "amount": 5,
-    "unit": "ml"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 190,
-   "bakeMinutes": 32,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "MYQZtPivi3U",
@@ -3545,59 +3136,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=OoKzyOJLygo",
   "imageUrl": "https://i.ytimg.com/vi/OoKzyOJLygo/hqdefault.jpg",
   "videoTitle": "바삭! 쫄~깃 크랙 소금빵 완전정복! (짭짤고소! 이거 정말 맛있어요 Salt Butter Roll Bread)",
-  "extractedBy": "manual",
-  "title": "크랙 소금빵",
-  "servings": "6개",
-  "ingredients": [
-   {
-    "name": "강력분",
-    "amount": 210,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "이스트",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "차가운 물",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "[충전]가염버터",
-    "amount": 60,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": null,
-   "bakeMinutes": null,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "AbjqzR3nyqU",
@@ -3608,70 +3147,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=AbjqzR3nyqU",
   "imageUrl": "https://i.ytimg.com/vi/AbjqzR3nyqU/hqdefault.jpg",
   "videoTitle": "🥐황금 배합으로 빵집보다 더 맛있는 식감 깡패 소금빵(겉바속쫄깃)/절대 질겨지지 않는 시오빵 [손반죽][기계반죽] / Salt Butter Rolls / Shio Pan",
-  "extractedBy": "manual",
-  "title": "소금빵",
-  "servings": "12개",
-  "ingredients": [
-   {
-    "name": "강력분",
-    "amount": 400,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 10,
-    "unit": "g"
-   },
-   {
-    "name": "드라이 이스트",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "탈지분유",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "물",
-    "amount": 330,
-    "unit": "ml"
-   },
-   {
-    "name": "무염버터",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "[충전]무염버터",
-    "amount": 180,
-    "unit": "g"
-   }
-  ],
-  "steps": [
-   "마른 재료를 섞고 물을 넣어 뭉친다",
-   "치대고 내리치며 글루텐을 발전시킨다(약 5분)",
-   "버터를 넣고 다시 치대고 내리친다(약 5분)",
-   "얇은 막이 보이면 둥글려 랩핑한다(반죽 온도 25~27℃)",
-   "실온에서 약 90분 1차 발효한다(여름 60분)"
-  ],
-  "bake": {
-   "ovenTemp": null,
-   "bakeMinutes": null,
-   "restMinutes": 90,
-   "restType": "발효"
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "Rapv7Abo-LI",
@@ -4799,83 +4275,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=aAcSNPvGhf8",
   "imageUrl": "https://i.ytimg.com/vi/aAcSNPvGhf8/hqdefault.jpg",
   "videoTitle": "와.......정말 너무 맛있어요.. 한입 먹고 감동한 \"아몬드초코 휘낭시에\" 발렌타인데이 선물",
-  "title": "초코 휘낭시에",
-  "servings": "12개",
-  "ingredients": [
-   {
-    "name": "버터",
-    "amount": 125,
-    "unit": "g"
-   },
-   {
-    "name": "흰자",
-    "amount": 130,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 55,
-    "unit": "g"
-   },
-   {
-    "name": "아몬드가루",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "코코아파우더",
-    "amount": 12,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 0.5,
-    "unit": "g"
-   },
-   {
-    "name": "흰설탕",
-    "amount": 90,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "꿀",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "다크커버춰 혹은 초코칩",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]다크커버춰",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]포도씨유",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "[토핑]구운아몬드",
-    "amount": 40,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 190,
-   "bakeMinutes": 15,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "O9TJxD3t-18",
@@ -4886,63 +4286,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=O9TJxD3t-18",
   "imageUrl": "https://i.ytimg.com/vi/O9TJxD3t-18/hqdefault.jpg",
   "videoTitle": "돈이 되는 레시피 🤎 20분만 투자하고 디저트 메뉴 추가하세요 👉 인생 초코마들렌",
-  "title": "초코마들렌",
-  "servings": "6개",
-  "ingredients": [
-   {
-    "name": "달걀",
-    "amount": 42,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "꿀",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 0.3,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 42,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]코코아파우더",
-    "amount": 9,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]버터",
-    "amount": 53,
-    "unit": "g"
-   },
-   {
-    "name": "[토핑]다크 코팅 초콜릿",
-    "amount": null,
-    "unit": null
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 10,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "qM5ghY30-Mc",
@@ -5153,58 +4497,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=ZbptGNeo-mk",
   "imageUrl": "https://i.ytimg.com/vi/ZbptGNeo-mk/hqdefault.jpg",
   "videoTitle": "촉촉하고 쫀득한데 너무 간단해서 어이없는 초코칩 쿠키 만들기🍪 : Chocolate chip cookies",
-  "title": "초코칩쿠키",
-  "servings": "10개",
-  "ingredients": [
-   {
-    "name": "버터",
-    "amount": 125,
-    "unit": "g"
-   },
-   {
-    "name": "흑설탕",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 55,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 110,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "b.p",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "초코칩",
-    "amount": 80,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 13,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "0jZ971h1fuQ",
@@ -5363,58 +4656,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=zTpxU-3kcss",
   "imageUrl": "https://i.ytimg.com/vi/zTpxU-3kcss/hqdefault.jpg",
   "videoTitle": "I'm Sharing 5 Star Hotel Scone Recipe ⭐ | 5성급 호텔 스콘 레시피 공유합니다",
-  "title": "스콘",
-  "servings": "100g per scone",
-  "ingredients": [
-   {
-    "name": "무염버터",
-    "amount": 120,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 280,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹 파우더",
-    "amount": 8,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": null,
-    "unit": null
-   },
-   {
-    "name": "계란",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "생크림",
-    "amount": 120,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라 엑스트렉",
-    "amount": 5,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 18,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "AVy4XWa0qmg",
@@ -5564,88 +4806,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=vsc43pBiCtE",
   "imageUrl": "https://i.ytimg.com/vi/vsc43pBiCtE/hqdefault.jpg",
   "videoTitle": "인생쉬폰 케이크 등극 \"순우유(연유)쉬폰\" /시폰 식감 미쳤음/스메그 올인원 터치오븐",
-  "title": "순우유 쉬폰",
-  "servings": "시폰2호사이즈 18cm",
-  "ingredients": [
-   {
-    "name": "달걀",
-    "amount": 4,
-    "unit": "개"
-   },
-   {
-    "name": "노른자설탕",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "흰자설탕",
-    "amount": 65,
-    "unit": "g"
-   },
-   {
-    "name": "연유",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 88,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "식물성오일",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라빈페이스트",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "동물성생크림",
-    "amount": 400,
-    "unit": "g"
-   },
-   {
-    "name": "마스카포네치즈",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "연유",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 12,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 162,
-   "bakeMinutes": 35,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "vVpM7raOaMs",
@@ -5656,73 +4817,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=vVpM7raOaMs",
   "imageUrl": "https://i.ytimg.com/vi/vVpM7raOaMs/hqdefault.jpg",
   "videoTitle": "EP 68 국내 최고의 얼그레이 쉬폰 케이크 레시피",
-  "title": "얼그레이 쉬폰 케이크",
-  "servings": "3호틀 1개 분량",
-  "ingredients": [
-   {
-    "name": "계란 노른자",
-    "amount": 105,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "카놀라유",
-    "amount": 115,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 115,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 120,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 7,
-    "unit": "g"
-   },
-   {
-    "name": "흰자",
-    "amount": 265,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "[크림] 생크림",
-    "amount": 550,
-    "unit": "g"
-   },
-   {
-    "name": "[크림] 설탕",
-    "amount": 35,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 170,
-   "bakeMinutes": 35,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "QZryjqQXEDQ",
@@ -5733,48 +4828,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=QZryjqQXEDQ",
   "imageUrl": "https://i.ytimg.com/vi/QZryjqQXEDQ/hqdefault.jpg",
   "videoTitle": "[미니오븐] 초보자도 절대 실패하지않는 초코 제누와즈 만들기(각봉없이 시트 자르는법,꿀팁 대방출)",
-  "title": "초코 제누와즈",
-  "servings": "미니케이크 1개 분량",
-  "ingredients": [
-   {
-    "name": "달걀",
-    "amount": 2,
-    "unit": "개"
-   },
-   {
-    "name": "설탕",
-    "amount": 80,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 90,
-    "unit": "g"
-   },
-   {
-    "name": "초코파우더",
-    "amount": 10,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 170,
-   "bakeMinutes": 20,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "NeFIvURPTaQ",
@@ -5866,48 +4920,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=Mdu6UvbYV3s",
   "imageUrl": "https://i.ytimg.com/vi/Mdu6UvbYV3s/hqdefault.jpg",
   "videoTitle": "\"바스크 치즈케이크의 모든 것 | 12년차 파티시에의 완벽 레시피\"",
-  "title": "바스크 치즈케이크",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "크림치즈",
-    "amount": 400,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 90,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 120,
-    "unit": "g"
-   },
-   {
-    "name": "생크림",
-    "amount": 200,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라익스트랙트",
-    "amount": 5,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 240,
-   "bakeMinutes": 25,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "PgCj8dZgUHU",
@@ -5918,48 +4931,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=PgCj8dZgUHU",
   "imageUrl": "https://i.ytimg.com/vi/PgCj8dZgUHU/hqdefault.jpg",
   "videoTitle": "[쉽게 배우는] 계속 먹게 되는 크리미한 바스크치즈케이크만들기 (+에어프라이어, 종이컵계량 )",
-  "title": "바스크 치즈케이크",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "크림치즈",
-    "amount": 400,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "생크림",
-    "amount": 250,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": null,
-    "unit": null
-   },
-   {
-    "name": "[필링]바닐라익스트랙",
-    "amount": null,
-    "unit": null
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 220,
-   "bakeMinutes": 27,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "eWeUaGD-vCo",
@@ -5970,53 +4942,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=eWeUaGD-vCo",
   "imageUrl": "https://i.ytimg.com/vi/eWeUaGD-vCo/hqdefault.jpg",
   "videoTitle": "바삭촉촉 환상의맛 사과 파운드케이크 완전쉬워 겉은 사과 비스켓 속은 애플파운드 사과빵 Simple Delicious Apple pound cake recipe",
-  "title": "사과 파운드케이크",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "사과",
-    "amount": 250,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": null,
-    "unit": "꼬집"
-   },
-   {
-    "name": "계란",
-    "amount": 3,
-    "unit": "개"
-   },
-   {
-    "name": "식용유",
-    "amount": 80,
-    "unit": "g"
-   },
-   {
-    "name": "밀가루 중력분",
-    "amount": 290,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": null,
-    "unit": null
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 43,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "nSHqJoV-iBU",
@@ -6027,53 +4953,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=nSHqJoV-iBU",
   "imageUrl": "https://i.ytimg.com/vi/nSHqJoV-iBU/hqdefault.jpg",
   "videoTitle": "초보도 쉽게 만드는 겁나맛난 요거트 파운드 케익 빵 만들기 파운드 케이크 만들기가 이렇게 넘 쉬워 Easy N simple YOGHURT Pound cake recipe",
-  "title": "요거트 파운드 케이크",
-  "servings": "2개",
-  "ingredients": [
-   {
-    "name": "계란",
-    "amount": 8,
-    "unit": "개"
-   },
-   {
-    "name": "설탕",
-    "amount": 400,
-    "unit": "g"
-   },
-   {
-    "name": "식용유",
-    "amount": 160,
-    "unit": "g"
-   },
-   {
-    "name": "요거트",
-    "amount": 500,
-    "unit": "g"
-   },
-   {
-    "name": "중력분(박력분)",
-    "amount": 435,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우다",
-    "amount": 12,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라 엑스트랙",
-    "amount": 15,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 50,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "_3WV9sH7w8A",
@@ -6084,78 +4964,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=_3WV9sH7w8A",
   "imageUrl": "https://i.ytimg.com/vi/_3WV9sH7w8A/hqdefault.jpg",
   "videoTitle": "바삭바삭, 필링까지 완벽  \"인생 에그타르트\"  만들기 (마카오 맛집보다 맛있음) 반죽 두 가지 비교 꿀팁",
-  "title": "에그타르트",
-  "servings": "13~14개",
-  "ingredients": [
-   {
-    "name": "강력분",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 75,
-    "unit": "g"
-   },
-   {
-    "name": "버터",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "찬물",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "충전용 버터",
-    "amount": 87,
-    "unit": "g"
-   },
-   {
-    "name": "노른자",
-    "amount": 88,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 96,
-    "unit": "g"
-   },
-   {
-    "name": "생크림",
-    "amount": 270,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "옥수수전분",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라빈 페이스트",
-    "amount": 4,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 200,
-   "bakeMinutes": 10,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "Ai5qjB3k8LU",
@@ -6166,78 +4975,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=Ai5qjB3k8LU",
   "imageUrl": "https://i.ytimg.com/vi/Ai5qjB3k8LU/hqdefault.jpg",
   "videoTitle": "바삭하고 촉촉한 에그 타르트 만들기 [Egg tart] 홈베이킹",
-  "title": "에그 타르트",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "중력분",
-    "amount": 170,
-    "unit": "g"
-   },
-   {
-    "name": "차가운 버터",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "차가운 물",
-    "amount": 71,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 2.5,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]충전용 버터",
-    "amount": 90,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]달걀노른자",
-    "amount": 3,
-    "unit": "개"
-   },
-   {
-    "name": "[필링]설탕",
-    "amount": 67,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]바닐라 페이스트",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]우유",
-    "amount": 180,
-    "unit": "g"
-   },
-   {
-    "name": "[필링]생크림",
-    "amount": 120,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 210,
-   "bakeMinutes": 34,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "AcNO8hePudI",
@@ -6248,68 +4986,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=AcNO8hePudI",
   "imageUrl": "https://i.ytimg.com/vi/AcNO8hePudI/hqdefault.jpg",
   "videoTitle": "이건 진짜 인생 까눌레입니다. 무조건 이 레시피로 구우세요 (밀랍X, 동틀X)",
-  "title": "까눌레",
-  "servings": "12개",
-  "ingredients": [
-   {
-    "name": "우유",
-    "amount": 410,
-    "unit": "g"
-   },
-   {
-    "name": "달걀(전란)",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "노른자",
-    "amount": 48,
-    "unit": "g"
-   },
-   {
-    "name": "흰설탕",
-    "amount": 120,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "슈가파우더",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "버터",
-    "amount": 32,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 98,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라빈",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "럼",
-    "amount": 35,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 210,
-   "bakeMinutes": 25,
-   "restMinutes": 24,
-   "restType": "휴지"
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "PLDkhs-9iRs",
@@ -6320,93 +4997,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=PLDkhs-9iRs",
   "imageUrl": "https://i.ytimg.com/vi/PLDkhs-9iRs/hqdefault.jpg",
   "videoTitle": "eng)한입 까눌레, 작게 만들수록 자꾸 굽게 되는 마성의 맛 with 위즈웰 인헨스2 스팀 오븐",
-  "title": "까눌레",
-  "servings": "미니 사이즈 20개분량",
-  "ingredients": [
-   {
-    "name": "우유",
-    "amount": 350,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "바닐라빈",
-    "amount": null,
-    "unit": null
-   },
-   {
-    "name": "달걀(전란)",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "달걀 노른자",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 130,
-    "unit": "g"
-   },
-   {
-    "name": "박력분",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "골드 럼",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "얼그레이",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "코코아파우더",
-    "amount": 15,
-    "unit": "g"
-   },
-   {
-    "name": "말차가루",
-    "amount": 8,
-    "unit": "g"
-   },
-   {
-    "name": "시나몬가루",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "커피 액기스",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "화이트 초콜릿",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "생크림",
-    "amount": 15,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": null,
-   "bakeMinutes": null,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "Xo5NqlMrlV0",
@@ -6417,68 +5008,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=Xo5NqlMrlV0",
   "imageUrl": "https://i.ytimg.com/vi/Xo5NqlMrlV0/hqdefault.jpg",
   "videoTitle": "[SUB] 미국 유명 블루베리 머핀 레시피(너도나도 인생 레시피래요) Jordan Marsh Blueberry Muffins | 하다앳홈",
-  "title": "블루베리 머핀",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 190,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 2,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 90,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 110,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 2,
-    "unit": "개"
-   },
-   {
-    "name": "우유",
-    "amount": 80,
-    "unit": "ml"
-   },
-   {
-    "name": "레몬 제스트",
-    "amount": null,
-    "unit": null
-   },
-   {
-    "name": "블루베리",
-    "amount": 180,
-    "unit": "g"
-   },
-   {
-    "name": "[토핑]설탕",
-    "amount": 15,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 170,
-   "bakeMinutes": 25,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "SqKXceyJ8RY",
@@ -6489,63 +5019,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=SqKXceyJ8RY",
   "imageUrl": "https://i.ytimg.com/vi/SqKXceyJ8RY/hqdefault.jpg",
   "videoTitle": "섞고 섞고 섞기만 하면 간단하게 완성되는..! 진하고 촉촉한 기본 초코머핀 만들기 (+에어프라이어)",
-  "title": "초코머핀",
-  "servings": "5개",
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "코코아 가루",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 100,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 70,
-    "unit": "g"
-   },
-   {
-    "name": "계란",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 1,
-    "unit": "g"
-   },
-   {
-    "name": "초코칩",
-    "amount": 70,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 21,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "urmAAtcjJxU",
@@ -6725,53 +5199,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=VrCG7ijekco",
   "imageUrl": "https://i.ytimg.com/vi/VrCG7ijekco/hqdefault.jpg",
   "videoTitle": "[헬렌베이킹] 세상어디에도 없는 부드러운 롤케이크, 집에서 만드는 건강한 롤케익 The World's Softest, Homemade Roll Cake",
-  "title": "부드러운 롤케이크",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "박력분",
-    "amount": 140,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 6,
-    "unit": "개"
-   },
-   {
-    "name": "설탕",
-    "amount": 150,
-    "unit": "g"
-   },
-   {
-    "name": "식용유",
-    "amount": 110,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "[크림]바닐라 익스트릭",
-    "amount": null,
-    "unit": null
-   },
-   {
-    "name": "베이킹파우더",
-    "amount": 7,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 160,
-   "bakeMinutes": 15,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "SQJGKvLejqU",
@@ -6960,63 +5388,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=hCJ1oPpuHhk",
   "imageUrl": "https://i.ytimg.com/vi/hCJ1oPpuHhk/hqdefault.jpg",
   "videoTitle": "(쉬운손반죽) 치즈처럼 쭉-늘어나는 결의 비법! 쫄깃 부드러운 우유식빵 만들기! ( 종이컵계량)",
-  "title": "우유식빵",
-  "servings": "옥수수식빵틀 1개 분량",
-  "ingredients": [
-   {
-    "name": "우유",
-    "amount": 115,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 50,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 5,
-    "unit": "g"
-   },
-   {
-    "name": "인스턴트 드라이 이스트",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "강력분",
-    "amount": 240,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 20,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 160,
-   "bakeMinutes": 20,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "F_DdCE-zeOg",
@@ -7376,83 +5748,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=A8LHoZm5vZ0",
   "imageUrl": "https://i.ytimg.com/vi/A8LHoZm5vZ0/hqdefault.jpg",
   "videoTitle": "런던 베이글 뮤지엄st 쫄깃+부드러운 기본 베이글 만들기! wih 쪽파 크림치즈 (손반죽, 반죽기)",
-  "title": "베이글",
-  "servings": "5개",
-  "ingredients": [
-   {
-    "name": "강력분",
-    "amount": 250,
-    "unit": "g"
-   },
-   {
-    "name": "중력분",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "물",
-    "amount": 175,
-    "unit": "g"
-   },
-   {
-    "name": "설탕",
-    "amount": 10,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 6,
-    "unit": "g"
-   },
-   {
-    "name": "인스턴트 드라이 이스트",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "연유",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 20,
-    "unit": "g"
-   },
-   {
-    "name": "[데치는 물] 물",
-    "amount": 1000,
-    "unit": "g"
-   },
-   {
-    "name": "[데치는 물] 꿀",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "[쪽파 크림치즈] 크림치즈",
-    "amount": 350,
-    "unit": "g"
-   },
-   {
-    "name": "[쪽파 크림치즈] 꿀",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "[쪽파 크림치즈] 쪽파",
-    "amount": 35,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 200,
-   "bakeMinutes": 14,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "vlhbQSYNeS0",
@@ -7463,63 +5759,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=vlhbQSYNeS0",
   "imageUrl": "https://i.ytimg.com/vi/vlhbQSYNeS0/hqdefault.jpg",
   "videoTitle": "굿모닝 빵모닝 입안에서 살살 녹는 모닝빵 쉽게 만들기 탕종으로 만들어 부드럽고 더 촉촉합니다  Super soft Dinner roll recipe",
-  "title": "모닝빵",
-  "servings": null,
-  "ingredients": [
-   {
-    "name": "끓인물",
-    "amount": 240,
-    "unit": "ml"
-   },
-   {
-    "name": "강력분(중력분)",
-    "amount": 40,
-    "unit": "g"
-   },
-   {
-    "name": "찬우유",
-    "amount": 60,
-    "unit": "ml"
-   },
-   {
-    "name": "설탕",
-    "amount": 36,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "전지분유",
-    "amount": 60,
-    "unit": "g"
-   },
-   {
-    "name": "인스턴트 드라이이스트",
-    "amount": 3,
-    "unit": "g"
-   },
-   {
-    "name": "식용유",
-    "amount": 25,
-    "unit": "g"
-   },
-   {
-    "name": "강력분(중력분)",
-    "amount": 435,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 16,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "mgpxg532Cfw",
@@ -7530,63 +5770,7 @@
   "sourceUrl": "https://www.youtube.com/watch?v=mgpxg532Cfw",
   "imageUrl": "https://i.ytimg.com/vi/mgpxg532Cfw/hqdefault.jpg",
   "videoTitle": "윤기 좌르르✨ 말랑말랑 우유 모닝빵 만들기! 종이컵계량, 초보도 가능",
-  "title": "모닝빵",
-  "servings": "12개",
-  "ingredients": [
-   {
-    "name": "우유",
-    "amount": 130,
-    "unit": "g"
-   },
-   {
-    "name": "달걀",
-    "amount": 1,
-    "unit": "개"
-   },
-   {
-    "name": "설탕",
-    "amount": 45,
-    "unit": "g"
-   },
-   {
-    "name": "소금",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "인스턴트 드라이 이스트",
-    "amount": 4,
-    "unit": "g"
-   },
-   {
-    "name": "강력분",
-    "amount": 260,
-    "unit": "g"
-   },
-   {
-    "name": "무염버터",
-    "amount": 35,
-    "unit": "g"
-   },
-   {
-    "name": "달걀물",
-    "amount": 30,
-    "unit": "g"
-   },
-   {
-    "name": "우유",
-    "amount": 20,
-    "unit": "g"
-   }
-  ],
-  "steps": [],
-  "bake": {
-   "ovenTemp": 180,
-   "bakeMinutes": 10,
-   "restMinutes": null,
-   "restType": null
-  },
-  "verified": false
+  "skipped": true
  },
  {
   "videoId": "WHqq7cYz63I",
