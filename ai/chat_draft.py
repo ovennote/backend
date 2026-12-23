@@ -142,6 +142,40 @@ def _in_dialogue(value, before, kind: str, numbers: dict | None) -> bool:
     return _number(gap) in said or any(abs(gap * 100 / before - p) <= 1 for p in numbers['percent'])
 
 
+# 양 바로 뒤에 오면 "바꾼 뒤 값"이 아니라 "바꾸는 폭"이라는 뜻인 말. 예: 20g 줄여요, 10℃ 정도 낮춰요
+MOVE = r'\s*(?:정도|쯤|가량|만큼|만|씩)?\s*(?:을|를)?\s*(줄|낮|빼|덜|늘|올|높|더|추가)'
+
+
+def _after_change(value, before, unit: str, dialogue: str):
+    """AI가 바꿀 폭을 바꾼 뒤 값으로 잘못 읽었으면 바꾼 뒤 값으로 고친다. 예: 110g인데 "20g 줄여요" → 20이 아니라 90
+
+    왜: 진짜 AI 시험에서 "설탕류를 총 20g 줄이면"을 "설탕류 20g"으로 뽑아 황설탕 15g, 설탕 5g이 됐다.
+    "20g으로"나 "→ 20g"처럼 바꾼 뒤 값이라고 분명히 말한 곳이 있으면 그대로 둔다.
+    """
+    if not dialogue or not before:
+        return value
+    start = r'(?:^|[^\d.])'  # 120g의 "20g"를 잘못 찾지 않게
+    number = rf'{re.escape(str(value))}\s*{unit}'
+    if re.search(rf'(?:→|->|에서)\s*{number}|{start}{number}\s*(?:으로|로|까지)', dialogue):
+        return value
+    moves = re.findall(start + number + MOVE, dialogue)
+    if not moves:
+        return value
+    return _number(before - value if moves[-1] in ('줄', '낮', '빼', '덜') else before + value)
+
+
+def _said_amounts(amounts: dict, unit: str, dialogue: str) -> dict:
+    """대화에서 재료별로 정한 양. 예: "황설탕 80g → 65g", "설탕: 27g". 여러 번 말했으면 마지막 값"""
+    said = {}
+    for name, before in amounts.items():
+        pattern = rf'(?:^|[^가-힣]){re.escape(name)}\s*(?:은|는|을|를|:)?\s*({_NUM})\s*{unit}(?:\s*(?:→|->|에서)\s*({_NUM})\s*{unit})?'
+        for match in re.finditer(pattern, dialogue):
+            after = _number(match[2] or match[1])
+            if after != before and (match[2] or not re.match(MOVE, dialogue[match.end():])):
+                said[name] = after
+    return said
+
+
 def _is_sugar(name: str) -> bool:
     return any(word in name.replace(' ', '') for word in SUGAR_WORDS)
 
@@ -216,12 +250,17 @@ def _split_sugar_items(items: list, base: dict, dialogue: str, numbers: dict | N
     if not totals or named or not totals[0][3]:
         return others
     item, amount, unit, sugars = totals[0]
+    amount = _after_change(amount, sum(sugars.values()), re.escape(unit), dialogue)
     if not _in_dialogue(amount, sum(sugars.values()), 'amount', numbers):
         return others
     note = f'설탕 합계 {_number(sum(sugars.values()))}{unit} → {amount}{unit}'
     reason = f'{note}. {_reason(item)}'.strip() if len(sugars) > 1 else _reason(item)
+    # 몽실이가 종류별 양까지 말했고 합계도 맞으면 그 값을 쓴다. 아니면 지금 비율대로 나눈다
+    parts = {**sugars, **_said_amounts(sugars, re.escape(unit), dialogue)}
+    if _number(sum(parts.values())) != amount:
+        parts = split_by_ratio(amount, sugars)
     return others + [{'name': name, 'amount': part, 'unit': unit, 'reason': reason, 'calculated': True}
-                     for name, part in split_by_ratio(amount, sugars).items()]
+                     for name, part in parts.items()]
 
 
 def parse_draft(data, version=None, dialogue='') -> list[dict]:
@@ -245,6 +284,8 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
     for field, (label, unit, low, high) in BAKE_FIELDS.items():
         item = bake.get(field)
         value = _number(item.get('value')) if isinstance(item, dict) else None
+        if value is not None:
+            value = _after_change(value, base['bake'].get(field), '(?:℃|°C|도)' if field == 'ovenTemp' else '분', dialogue)
         if not isinstance(value, int) or not low <= value <= high:
             continue
         before = base['bake'].get(field)
@@ -276,6 +317,10 @@ def parse_draft(data, version=None, dialogue='') -> list[dict]:
         before = base['ingredients'].get(name)
         if before and not unit:
             unit = before['unit']  # "버터 90으로"처럼 단위를 빼먹으면 지금 단위를 그대로
+        if before and not item.get('calculated'):
+            amount = _after_change(amount, before['amount'], re.escape(unit), dialogue)
+            if not 0 <= amount <= INGREDIENT_AMOUNT_MAX:
+                continue
         if before and before['amount'] == amount and before['unit'] == unit:
             continue
         # 합계를 나눈 값은 우리 코드가 계산한 것이라 대화에 그 숫자가 없다

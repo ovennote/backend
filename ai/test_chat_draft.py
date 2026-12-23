@@ -130,6 +130,24 @@ class DraftHelperTests(SimpleTestCase):
         self.assertEqual([(s['field'], s['after']) for s in got], [('황설탕', 68), ('설탕', 26)])
         self.assertEqual(parse_draft({'ingredients': [{'name': '설탕류', 'amount': 90, 'unit': 'g'}]}, base, '설탕류를 94g으로'), [])
 
+    def test_change_is_not_used_as_new_amount(self):
+        """진짜 AI 시험: "총 20g 줄이면"을 "설탕류 20g"으로 뽑아 황설탕 15g, 설탕 5g이 됐다"""
+        real = '설탕류를 총 20g 줄이면 됩니다.\n- 황설탕 80g → 65g\n- 설탕 30g → 25g\n이렇게 조정해 보세요!'
+        want = {'황설탕': 65, '설탕': 25}
+        for name, amount in [('설탕류', 20), ('설탕류', 90), ('설탕', 20)]:
+            with self.subTest(name=name, amount=amount):
+                self.assertEqual(self.amounts(real, (name, amount)), want)
+        self.assertEqual(self.amounts(real, ('황설탕', 65), ('설탕', 25)), want)
+        # 몽실이가 비율과 다르게 나눠 말했으면 그 값을 따른다
+        self.assertEqual(self.amounts('설탕류를 20g 줄여요. 황설탕: 70g, 설탕: 20g', ('설탕류', 20)), {'황설탕': 70, '설탕': 20})
+        # 나중에 합계를 다시 정했으면 예전 종류별 값은 쓰지 않는다
+        self.assertEqual(self.amounts(real + '\n그럼 설탕류를 94g으로 해요.', ('설탕류', 94)), {'황설탕': 68, '설탕': 26})
+        self.assertEqual(self.amounts('설탕류를 20g으로 줄여요.', ('설탕류', 20)), {'황설탕': 15, '설탕': 5})
+        self.assertEqual(self.amounts('버터를 10g 줄여요.', ('버터', 10)), {'버터': 90})
+        self.assertEqual(self.amounts('버터를 10g 더 넣어요.', ('버터', 10)), {'버터': 110})
+        got = parse_draft({'bake': {'ovenTemp': {'value': 10}, 'bakeMinutes': {'value': 2}}}, version(), '10℃ 낮추고 2분 더 구워요')
+        self.assertEqual([s['after'] for s in got], [165, 14])
+
     def test_values_said_in_dialogue_are_kept(self):
         for dialogue, field, value in [
             ('165℃로 낮춰요', 'ovenTemp', 165), ('175 → 165℃', 'ovenTemp', 165), ('165도로 구워요', 'ovenTemp', 165),
