@@ -206,6 +206,13 @@ class RecipeApiTests(APITestCase):
         self.assertEqual(res.data['size'], 1)
         self.assertEqual([i['recipeId'] for i in res.data['items']], [self.seed_cookie.id])
 
+    def test_browse_sizes_up_to_90(self):
+        # 탐색 화면의 30·60·90개씩 보기 (OVENOTE-182). 90을 넘기면 90으로 자른다
+        for size in (30, 60, 90):
+            self.assertEqual(self.list(size=size).data['size'], size)
+        self.assertEqual(self.list(size=500).data['size'], 90)
+        self.assertEqual(self.list().data['size'], 20)
+
     def test_detail(self):
         res = self.client.get(reverse('recipes:recipe-detail', args=[self.youtube.id]))
         self.assertEqual(res.status_code, 200)

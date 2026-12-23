@@ -221,6 +221,12 @@ class FeedTests(FeedFixture):
         self.assertEqual(self.ids(response), [self.c3.id, self.c1.id])
         self.assertEqual((response.data['page'], response.data['size'], response.data['total']), (2, 2, 4))
 
+    def test_browse_sizes_up_to_90(self):
+        # 탐색 화면의 30·60·90개씩 보기 (OVENOTE-182). 90을 넘기면 90으로 자른다
+        for size in (30, 60, 90):
+            self.assertEqual(self.client.get(FEED_URL, {'size': size}).data['size'], size)
+        self.assertEqual(self.client.get(FEED_URL, {'size': 500}).data['size'], 90)
+
     def test_query_count_does_not_grow_with_items(self):
         self.login(self.me)
         with CaptureQueriesContext(connection) as before:

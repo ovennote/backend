@@ -28,3 +28,9 @@ class ListPagination(PageNumberPagination):
                 'total': {'type': 'integer', 'example': 132},
             },
         }
+
+
+class BrowsePagination(ListPagination):
+    """탐색 목록(피드·기본 레시피)용: 한 줄 3개 × 10·20·30줄(30·60·90개)을 한 번에 보도록 최대 90. 기본은 공통과 같은 20 (OVENOTE-182)"""
+
+    max_page_size = 90
