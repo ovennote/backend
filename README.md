@@ -60,6 +60,17 @@ docker compose exec backend python manage.py shell -c "from ai.services import r
 docker compose up -d --build                        # 코드 받은 뒤 다시 배포
 ```
 
+### 안 쓰는 사진 정리
+
+```sh
+docker compose exec backend python manage.py cleanup_uploads                     # 올리고 글에 안 붙인 지 24시간 지난 버전 사진
+docker compose exec backend python manage.py cleanup_uploads --files --dry-run   # DB에 없는 파일 미리 보기
+docker compose exec backend python manage.py cleanup_uploads --files             # DB에 없는 파일까지 지우기
+```
+
+- 컨테이너가 뜰 때 첫 줄(안 붙인 사진만)을 자동으로 실행해요. `--hours N`으로 기준 시간을 바꿀 수 있어요(1 이상)
+- `--files`는 media의 `versions`·`covers`·`profiles`만 보고, 방금 올린 파일(기준 시간 안)은 건드리지 않아요. DB에 사진이 하나도 없으면(DB 경로를 잘못 잡았을 때) 멈춰요
+
 ### 시연 데이터 (발표용)
 
 ```sh
