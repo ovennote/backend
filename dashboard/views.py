@@ -9,28 +9,78 @@ from django.db.models import Count, Exists, Max, OuterRef, Prefetch
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, extend_schema
-from rest_framework import status
+from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Follow
 from accounts.serializers import ErrorSerializer, UserSummarySerializer
 from ai.models import AIAnalysis, ChatSession
-from bakings.models import BakingPage, SymptomTag, Version
+from bakings.models import BakingPage, SymptomTag, Version, VersionPhoto
 from bakings.outcome import badge_annotations
 from bakings.menu_images import photo_or_menu_image
 from bakings.serializers import _photo_url
 from bakings.views import PAGE_NOT_FOUND
 from community.models import Bookmark, Comment, Like
 from community.recipe_book import version_changes
+from config.pagination import ListPagination
 
 from .aggregates import (
     change_counts, ingredient_changes, month_starts, monthly_activity, symptom_summary,
 )
-from .serializers import DashboardQuerySerializer, DashboardSerializer
+from .serializers import DashboardQuerySerializer, DashboardRecentVersionSerializer, DashboardSerializer
 
 SAVED_CHAT_LIMIT = 3  # 대시보드에 보여 줄 저장한 대화 수. 전체는 GET /chat/sessions/?saved=true
 RECIPE_BOOK_LIMIT = 3  # 대시보드에 보여 줄 최근 담은 레시피 수. 전체는 레시피북 화면
+
+
+def my_versions(user):
+    """내 버전(비공개 포함) 최신순. 첫 사진·AI 분석 여부를 함께 읽는다 (최근 기록 카드·목록 공통)"""
+    return (
+        Version.objects.filter(page__user=user)
+        .select_related('page__menu')
+        .annotate(has_analysis=Exists(AIAnalysis.objects.filter(version=OuterRef('pk'))))
+        .prefetch_related(Prefetch('photos', queryset=VersionPhoto.objects.order_by('order', 'id'),
+                                   to_attr='ordered_photos'))
+        .order_by('-created_at', '-id')
+    )
+
+
+def previous_versions(versions):
+    """버전마다 같은 페이지의 바로 앞 버전(비공개 포함). 페이지들의 버전을 쿼리 1번으로 읽는다. {versionId: 앞 버전 또는 None}"""
+    by_page = defaultdict(list)
+    page_ids = {v.page_id for v in versions}
+    if page_ids:
+        for v in Version.objects.filter(page_id__in=page_ids).only(
+            'id', 'page_id', 'version_no', 'oven_temp', 'bake_minutes', 'rest_minutes', 'rest_type', 'ingredients',
+        ).order_by('version_no'):
+            by_page[v.page_id].append(v)
+    result = {}
+    for current in versions:
+        earlier = [v for v in by_page[current.page_id] if v.version_no < current.version_no]
+        result[current.pk] = earlier[-1] if earlier else None
+    return result
+
+
+def recent_version_item(current, previous, request):
+    """최근 기록 한 줄 (DashboardRecentVersionSerializer 모양). current는 my_versions()에서 읽은 버전"""
+    photos = getattr(current, 'ordered_photos', None)
+    if photos is None:
+        photos = list(current.photos.order_by('order', 'id')[:1])
+    photo = photos[0] if photos else None
+    return {
+        'versionId': current.pk,
+        'versionNo': current.version_no,
+        'pageId': current.page_id,
+        'pageTitle': current.page.title,
+        'menu': _menu(current.page),
+        'thumbnailUrl': photo_or_menu_image(_photo_url(photo, request) if photo else None, current.page.menu, request),
+        'resultText': current.symptom_text,
+        'changes': version_changes(previous, current),
+        'isPublic': current.is_public,
+        'hasAnalysis': current.has_analysis,
+        'createdAt': current.created_at,
+    }
 
 
 def _menu(page):
@@ -185,33 +235,10 @@ class DashboardView(APIView):
 
         바꾼 점은 같은 페이지의 바로 앞 버전(비공개 포함) 대비. 내 기록만 보는 화면이라 공개 여부를 따지지 않는다.
         """
-        current = (
-            Version.objects.filter(page__user=user)
-            .select_related('page__menu')
-            .annotate(has_analysis=Exists(AIAnalysis.objects.filter(version=OuterRef('pk'))))
-            .order_by('-created_at', '-id')
-            .first()
-        )
+        current = my_versions(user).first()
         if current is None:
             return None
-        previous = (
-            Version.objects.filter(page_id=current.page_id, version_no__lt=current.version_no)
-            .order_by('-version_no').first()
-        )
-        photo = current.photos.order_by('order', 'id').first()
-        return {
-            'versionId': current.pk,
-            'versionNo': current.version_no,
-            'pageId': current.page_id,
-            'pageTitle': current.page.title,
-            'menu': _menu(current.page),
-            'thumbnailUrl': photo_or_menu_image(_photo_url(photo, request) if photo else None, current.page.menu, request),
-            'resultText': current.symptom_text,
-            'changes': version_changes(previous, current),
-            'isPublic': current.is_public,
-            'hasAnalysis': current.has_analysis,
-            'createdAt': current.created_at,
-        }
+        return recent_version_item(current, previous_versions([current])[current.pk], request)
 
     @staticmethod
     def _focus(page):
@@ -229,3 +256,30 @@ class DashboardView(APIView):
             ],
             'ingredientChanges': ingredient_changes([(v['version_no'], v['ingredients']) for v in versions]),
         }
+
+
+class MyVersionListView(generics.ListAPIView):
+    """GET /api/v1/users/me/versions/?page&size — 내 버전 최신순 (OVENOTE-196, 나의 연구실 '최근 베이킹 기록')
+
+    비공개 포함, 쓴 순서(최신 먼저). 한 줄 모양은 대시보드 recentVersion과 같다:
+    첫 사진(없으면 메뉴 기본 이미지)·페이지 제목·버전 번호·같은 페이지 바로 앞 버전 대비 바꾼 점.
+    """
+
+    serializer_class = DashboardRecentVersionSerializer
+    pagination_class = ListPagination
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):  # 스키마 생성 시엔 로그인 사용자가 없음
+            return Version.objects.none()
+        return my_versions(self.request.user)
+
+    @extend_schema(tags=['dashboard'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    def list(self, request, *args, **kwargs):
+        versions = self.paginate_queryset(self.get_queryset())
+        previous = previous_versions(versions)
+        items = [recent_version_item(v, previous[v.pk], request) for v in versions]
+        # DashboardView와 같은 dict를 그대로 내보낸다(menu가 이미 {menuId, name} 형태). serializer_class는 스키마용.
+        return self.get_paginated_response(items)
