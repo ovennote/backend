@@ -292,7 +292,7 @@ class PageApiTests(TestCase):
         self.assertEqual((res.data['page'], res.data['size'], res.data['total']), (1, 2, 3))
         self.assertEqual([p['title'] for p in res.data['items']], ['페이지2', '페이지1'])
         self.assertEqual(set(res.data['items'][0]), {
-            'pageId', 'title', 'menu', 'coverImageUrl', 'goal', 'status',
+            'pageId', 'title', 'menu', 'coverImageUrl', 'hasCover', 'goal', 'status',
             'versionCount', 'overcomeBadge', 'firstTryBadge', 'createdAt', 'updatedAt',
         })
 

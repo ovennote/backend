@@ -108,6 +108,8 @@ class BakingPage(models.Model):
     forked_from_nickname = models.CharField('원본 작성자 닉네임', max_length=20, blank=True)
     title = models.CharField('제목', max_length=100)
     cover_image_url = models.URLField('커버 이미지 URL', blank=True)
+    # 직접 올린 커버 사진 (OVENOTE-16, POST /pages/{id}/cover/). 있으면 cover_image_url보다 먼저 쓴다
+    cover_image = models.ImageField('커버 사진', upload_to='covers/%Y/%m/', blank=True)
     goal = models.CharField('목표', max_length=200, blank=True)
     status = models.CharField('상태', max_length=10, choices=Status.choices, default=Status.IN_PROGRESS)
     created_at = models.DateTimeField('생성일', auto_now_add=True)
@@ -122,6 +124,13 @@ class BakingPage(models.Model):
 
     def __str__(self):
         return self.title
+
+    def cover_url(self, request=None) -> str:
+        """직접 정한 커버 주소. 올린 사진 → 커버 URL 순, 둘 다 없으면 ''."""
+        if self.cover_image:
+            url = self.cover_image.url
+            return request.build_absolute_uri(url) if request else url
+        return self.cover_image_url
 
 
 class VersionQuerySet(models.QuerySet):

@@ -112,7 +112,7 @@ def _item(page, versions, request):
         'title': page.title,
         'menu': {'menuId': page.menu_id, 'name': page.menu.name},
         'author': UserSummarySerializer(page.user, context={'request': request}).data,
-        'coverImageUrl': page.cover_image_url,
+        'coverImageUrl': page.cover_url(request),
         'status': page.status,
         'versionCount': len(versions),
         'latestVersionNo': versions[-1].version_no if versions else None,
