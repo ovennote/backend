@@ -1710,7 +1710,7 @@
     "restMinutes": 40,
     "restType": "건조"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -1768,7 +1768,7 @@
     "restMinutes": 60,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -1831,7 +1831,7 @@
     "restMinutes": 60,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -1898,7 +1898,7 @@
     "restMinutes": 30,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -1960,7 +1960,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2022,7 +2022,7 @@
     "restMinutes": 30,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2090,7 +2090,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2142,7 +2142,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2195,7 +2195,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2247,7 +2247,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2304,7 +2304,7 @@
     "restMinutes": 90,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2372,7 +2372,7 @@
     "restMinutes": 1440,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2434,7 +2434,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2497,7 +2497,7 @@
     "restMinutes": 30,
     "restType": "냉장"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2554,7 +2554,7 @@
     "restMinutes": null,
     "restType": null
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2612,7 +2612,7 @@
     "restMinutes": 115,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2685,7 +2685,7 @@
     "restMinutes": 100,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2743,7 +2743,7 @@
     "restMinutes": 50,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2821,7 +2821,7 @@
     "restMinutes": 180,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2883,7 +2883,7 @@
     "restMinutes": 95,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2936,7 +2936,7 @@
     "restMinutes": 170,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
@@ -2993,7 +2993,7 @@
     "restMinutes": 130,
     "restType": "발효"
    },
-   "source": "팀 직접 입력",
+   "source": "OVENOTE 제공",
    "source_url": null,
    "image_url": null
   }
