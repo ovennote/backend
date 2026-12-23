@@ -18,6 +18,8 @@ urlpatterns = [
     path('chat/sessions/<int:session_id>/save/', chat_views.ChatSessionSaveView.as_view(), name='chat-session-save'),
     path('chat/sessions/<int:session_id>/record-draft/', chat_views.ChatRecordDraftView.as_view(),
          name='chat-record-draft'),
+    path('chat/sessions/<int:session_id>/record-page/', chat_views.ChatRecordPageView.as_view(),
+         name='chat-record-page'),
     path('chat/sessions/<int:session_id>/messages/', chat_views.ChatMessageListCreateView.as_view(),
          name='chat-messages'),
 ]

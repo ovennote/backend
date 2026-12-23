@@ -3,6 +3,8 @@ import re
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from bakings.models import Menu
+
 from .models import AIAnalysis, AIComparison
 from .paragraph import analysis_summary
 from .recommendations import hydrate_recommendations
@@ -234,6 +236,34 @@ class ChatDraftSerializer(serializers.Serializer):
     baseVersionId = serializers.IntegerField(allow_null=True)
     baseVersionNo = serializers.IntegerField(allow_null=True)
     suggestions = ChatDraftSuggestionSerializer(many=True)
+
+
+class ChatRecordPageRequestSerializer(serializers.Serializer):
+    """기록할 메뉴. 빼면 대화에서 메뉴를 찾는다"""
+
+    menuId = serializers.PrimaryKeyRelatedField(
+        source='menu', queryset=Menu.objects.all(), required=False, allow_null=True,
+    )
+
+
+class ChatRecordMenuSerializer(serializers.Serializer):
+    menuId = serializers.IntegerField(source='id')
+    name = serializers.CharField()
+
+
+class ChatRecordPageItemSerializer(serializers.Serializer):
+    pageId = serializers.IntegerField(source='id')
+    title = serializers.CharField()
+    menu = ChatRecordMenuSerializer()
+
+
+class ChatRecordPageSerializer(serializers.Serializer):
+    """POST /chat/sessions/{id}/record-page/ 응답 (OVENOTE-200)"""
+
+    sessionId = serializers.IntegerField()
+    page = ChatRecordPageItemSerializer(allow_null=True, help_text='기록할 페이지. 메뉴를 정하지 못했으면 null')
+    created = serializers.BooleanField(help_text='이번에 새로 만든 페이지인지')
+    candidates = ChatRecordMenuSerializer(many=True, help_text='page가 null일 때 대화에 나온 메뉴(많이 나온 순). 없으면 []')
 
 
 class ChatMessageSerializer(serializers.Serializer):
