@@ -22,6 +22,7 @@ from .serializers import (
     CheckNicknameQuerySerializer,
     ErrorSerializer,
     FollowListSerializer,
+    BakingProfileSerializer,
     FollowStateSerializer,
     FollowUserSerializer,
     LoginResponseSerializer,
@@ -41,7 +42,7 @@ from .serializers import (
     WithdrawSerializer,
     normalize_email,
 )
-from .models import Follow, OvenProfile
+from .models import BakingProfile, Follow, OvenProfile
 from .throttles import (
     CheckDuplicateThrottle,
     LoginThrottle,
@@ -328,6 +329,26 @@ class MyOvenView(APIView):
         serializer.is_valid(raise_exception=True)
         oven, _ = OvenProfile.objects.update_or_create(user=request.user, defaults=serializer.validated_data)
         return Response(OvenProfileSerializer(oven).data)
+
+
+# ---- 베이킹 취향 설문 (OVENOTE-190) ----
+
+
+class MyBakingProfileView(APIView):
+    """GET·PUT /api/v1/users/me/baking-profile/ — 온보딩 베이킹 취향(경험·관심 베이킹) 조회·저장"""
+
+    @extend_schema(responses=BakingProfileSerializer, tags=['users'])
+    def get(self, request):
+        # 오븐과 같이: 아직 설문을 보지 않았으면 404 대신 빈 값 + updatedAt=null
+        profile = BakingProfile.objects.filter(user=request.user).first() or BakingProfile(user=request.user)
+        return Response(BakingProfileSerializer(profile).data)
+
+    @extend_schema(request=BakingProfileSerializer, responses=BakingProfileSerializer, tags=['users'])
+    def put(self, request):
+        serializer = BakingProfileSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        profile, _ = BakingProfile.objects.update_or_create(user=request.user, defaults=serializer.validated_data)
+        return Response(BakingProfileSerializer(profile).data)
 
 
 # ---- 팔로우 (OVENOTE-49, API 명세 2장) ----
